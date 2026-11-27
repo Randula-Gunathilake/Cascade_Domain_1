@@ -1,0 +1,86 @@
+# Junk Jam: orbital debris simulator (Domain I · Challenge I)
+
+PyTorch simulation + Three.js 3-D viewer for the **"Chain of Collapse"** hackathon brief:
+*reduce the number of satellites that are destroyed or vulnerable to debris.*
+
+It propagates all 500,000 objects from `satellites.csv`, predicts close approaches with
+uncertainty and probability of collision, scores the risk to every active satellite in LEO,
+MEO, GEO and the graveyard belt, decides what to do when small/medium/large debris comes across,
+and projects the debris cascade 25 years ahead with and without our solution.
+
+## Quick start
+
+`satellites.csv` (55 MB) is not stored in git: copy it from the hackathon materials into the repo root first.
+
+```powershell
+pip install -r requirements.txt
+python run_simulation.py      # ~1-2 min: report, figures, data for the viewer
+python server.py              # opens http://localhost:8000
+```
+
+`run_simulation.py` must run once before the viewer (it writes `viz/data/`).
+If the server is not running, any static web server on `viz/` shows the precomputed results
+(sliders disabled).
+
+## What's where
+
+```
+satellites.csv                  ISO catalogue (given)
+run_simulation.py               batch run -> results/REPORT.md, results/figures/, viz/data/
+server.py                       viewer + JSON API (standard library HTTP server)
+sim/
+  config.py                     ALL parameters: ranges, help text, which outputs they affect
+  data.py                       CSV -> orbital elements, sizes, hard-body radii, dataset findings
+  orbits.py                     PyTorch propagators: Kepler+J2+drag (batched), RK4 full force model
+  uncertainty.py                covariance growth model, Monte-Carlo via autograd Jacobian
+  conjunction.py                screening of one satellite vs the catalogue, Pc in the B-plane
+  risk.py                       fleet risk (flux model), avoidance Monte-Carlo, ADR target ranking
+  kessler.py                    25-year shell model of the cascade + autograd ADR optimisation
+  policy.py                     the debris response playbook (small / medium / large)
+  encounter.py                  encounter lab: one close approach, decision, burn planning
+  launch.py                     launch planner: trajectory, launch-window screening, survival per phase/band
+  service.py                    caching layer used by server and batch runner
+viz/                            Three.js viewer (index.html, js/, css/)
+docs/
+  SOLUTION_OVERVIEW.md          the solution, numbers, pitch plan, team split, Q&A
+  ASSUMPTIONS.md                every modelling assumption with ID and slider
+  LEGISLATION_AND_COMPANY_ASSUMPTIONS.md   law, ISO powers, fees, liability, operators
+  DEBRIS_RESPONSE_PLAYBOOK.md   what to do for small / medium / large debris
+results/                        generated report and figures
+```
+
+## Using the viewer
+
+- **Globe:** every dot is a catalogued object propagated on the GPU. Colour by status / band /
+  size / risk / tracking; filter by band, status, size; LEO altitude is exaggerated 3× by default
+  (slider) so the thin LEO shell is readable.
+- **Click a dot** to analyse it with PyTorch: orbit, angles, uncertainty growth, Monte-Carlo cloud
+  (magnified with "Uncertainty ×"), and every close approach in the horizon with Pc and action.
+  Click a conjunction to jump the clock to its closest approach.
+- **Left panel:** all simulation parameters. Each one lists the results it changes; changed results
+  get a yellow dot until you press **Recompute**. **Baseline** switches all solution levers off.
+- **Right panel:** Overview · Object · Risk · Future (cascade) · Encounter lab · Removal (ADR targets) · 🚀 Launch.
+- **🚀 Launch:** pick a destination (LEO, SSO, MEO, GEO, graveyard) and a launch site. PyTorch scans every launch
+  slot against the tracked catalogue, flies ascent → parking orbit → transfer → final orbit, and reports the
+  survival % per phase and per band. The globe switches to a launch view (rocket, trajectory, burns) with a live
+  **side view** of every band underneath. Click or drag in the side view to scrub through the flight.
+
+## Changing parameters in the batch run
+
+```powershell
+python run_simulation.py --set adr_per_year=600 --set shield_fraction=0.8
+python run_simulation.py --quick     # skip demo-satellite search and RK4 validation
+```
+
+Parameter names are the `key` fields in `sim/config.py`.
+
+## Headline results (defaults)
+
+| | Business as usual | With solution |
+|---|---:|---:|
+| Active satellites destroyed / year (today) | 467 | 206 |
+| Vulnerable satellites (P(loss) > 0.5%/yr) | 32,361 | 9,176 |
+| Destroyed over 25 years | 35,510 | 12,717 |
+| Catalogue fragments in year 25 | 2.15 M | 0.85 M |
+
+See `results/REPORT.md` for the full output and `docs/ASSUMPTIONS.md` for what these numbers rest on.

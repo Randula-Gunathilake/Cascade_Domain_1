@@ -1,0 +1,418 @@
+// Renders the result tabs (right panel).
+import { $, $$, fmtNum, fmtInt, pct, actionBadge } from "./ui.js";
+import { lineChart, barChart, xyChart, COL } from "./charts.js";
+
+const BANDS = ["LEO", "MEO", "GEO", "GRAVEYARD"];
+const sum = (arr) => arr.reduce((a, b) => a + b, 0);
+const totalSeries = (obj) => obj[BANDS[0]].map((_, i) => sum(BANDS.map((b) => obj[b]?.[i] || 0)));
+
+export function renderOverview(app) {
+  const el = $("#tab-overview");
+  const { summary, env, proj } = app.state;
+  if (!summary) { el.innerHTML = '<div class="empty">Loading…</div>'; return; }
+  const eb = env?.baseline?.totals, es = env?.solution?.totals;
+  const pb = proj?.baseline, ps = proj?.solution;
+  const saved = pb && ps ? pb.cumulative_lost - ps.cumulative_lost : null;
+  const act = BANDS.reduce((a, b) => a + summary.by_band_status[b].active, 0);
+  el.innerHTML = `
+    <div class="kpis">
+      <div class="kpi wide"><div class="k">Active satellites destroyed per year (today)</div>
+        <div class="vs"><span class="v b">${eb ? fmtInt(eb.expected_losses_per_year) : "…"}</span><span class="muted">business as usual →</span>
+        <span class="v s">${es ? fmtInt(es.expected_losses_per_year) : "…"}</span><span class="muted">with our solution</span></div>
+        <div class="d good">${eb && es ? pct(1 - es.expected_losses_per_year / eb.expected_losses_per_year) + " fewer losses immediately" : ""}</div></div>
+      <div class="kpi"><div class="k">Vulnerable satellites</div><div class="v">${es ? fmtInt(es.vulnerable) : "…"}</div>
+        <div class="d muted">was ${eb ? fmtInt(eb.vulnerable) : "…"} · P(loss) &gt; ${fmtNum(app.panel.applied.vuln_threshold)}/yr</div></div>
+      <div class="kpi"><div class="k">Saved over ${pb ? pb.years.length : "…"} years</div><div class="v good">${saved !== null ? fmtInt(saved) : "…"}</div>
+        <div class="d muted">${pb ? fmtInt(pb.cumulative_lost) + " → " + fmtInt(ps.cumulative_lost) + " destroyed" : "computing cascade…"}</div></div>
+      <div class="kpi"><div class="k">Catalogue</div><div class="v">${fmtInt(summary.total)}</div><div class="d muted">${fmtInt(act)} active · ${summary.operators} operators</div></div>
+      <div class="kpi"><div class="k">Shield kits fitted</div><div class="v">${es ? fmtInt(es.shielded) : "…"}</div><div class="d muted">most-exposed satellites first</div></div>
+    </div>
+    <h3>Objects per orbital band</h3>
+    <div class="chart-box" id="ov-bands"></div>
+    <h3>Findings in satellites.csv</h3>
+    ${summary.findings.map((f) => `<div class="finding ${f.severity}"><div class="ft"><span>${f.title}</span><span class="fv">${typeof f.value === "number" ? fmtInt(f.value) : f.value}</span></div><div class="fd">${f.detail}</div></div>`).join("")}
+    <h3>Inspect a satellite</h3>
+    <div class="search"><input id="ov-search" placeholder="Satellite ID, e.g. SAT-074034" /><button id="ov-go">Go</button></div>
+    <div id="ov-suggest"></div>`;
+  barChart($("#ov-bands"), BANDS, [
+    { label: "active", data: BANDS.map((b) => summary.by_band_status[b].active), color: "#38bdf8" },
+    { label: "dead", data: BANDS.map((b) => summary.by_band_status[b].dead), color: "#f59e0b" },
+    { label: "debris", data: BANDS.map((b) => summary.by_band_status[b].debris), color: "#94a3b8" },
+  ], { stacked: true });
+  const go = () => app.select($("#ov-search").value.trim());
+  $("#ov-go").onclick = go;
+  $("#ov-search").onkeydown = (e) => { if (e.key === "Enter") go(); };
+  const sug = [];
+  for (const d of app.state.demos || []) sug.push({ id: d.id, idx: d.index, why: `${d.n_conj} close approaches · max Pc ${fmtNum(d.max_pc, 2)}`, band: d.band });
+  for (const r of (env?.solution?.top_at_risk || []).slice(0, 4)) sug.push({ id: r.id, idx: r.index, why: `P(loss) ${pct(r.p_loss, 2)}/yr · ${r.alt_km} km`, band: r.band });
+  const seen = new Set();
+  $("#ov-suggest").innerHTML = `<table class="t"><tbody>${sug.filter((s) => !seen.has(s.idx) && seen.add(s.idx)).slice(0, 8).map((s) =>
+    `<tr class="click" data-idx="${s.idx}"><td class="mono">${s.id}</td><td>${s.band}</td><td class="muted">${s.why}</td></tr>`).join("")}</tbody></table>`;
+  $$("#ov-suggest tr").forEach((tr) => (tr.onclick = () => app.select(+tr.dataset.idx)));
+}
+
+export function renderObject(app) {
+  const el = $("#tab-object");
+  const info = app.state.object;
+  if (app.state.objectLoading) {
+    el.innerHTML = `<div class="empty"><div class="spinner" style="margin:0 auto 10px"></div>PyTorch engine: propagating Monte-Carlo cloud and screening ${app.state.objectLoading} against the catalogue…</div>`;
+    return;
+  }
+  if (!info) { el.innerHTML = `<div class="empty">Click any object on the globe, or pick one in Overview / Risk / Removal.<br>${app.state.objectError || ""}</div>`; return; }
+  const e = info.elements;
+  const sc = info.screening;
+  const conj = sc?.conjunctions || [];
+  el.innerHTML = `
+    <div class="card"><h4><span class="mono">${info.id}</span> · ${info.status} ${info.size} · ${info.band}</h4>
+      <div class="grid2">
+        <span class="k">Operator</span><span class="v">${info.operator}</span>
+        <span class="k">Purpose</span><span class="v">${info.purpose}</span>
+        <span class="k">Launched / design life</span><span class="v">${info.launch_year} / ${info.lifespan_years} y</span>
+        <span class="k">Mass · collision radius</span><span class="v">${fmtNum(info.mass_kg)} kg · ${fmtNum(e.radius_m)} m</span>
+        <span class="k">Tracked</span><span class="v">${info.tracked ? "yes" : "NO (lost)"}</span>
+      </div></div>
+    <div class="card"><h4>Orbit & angles</h4>
+      <div class="grid2">
+        <span class="k">Altitude (mean)</span><span class="v">${fmtNum(e.alt_km, 5)} km</span>
+        <span class="k">Perigee / apogee</span><span class="v">${fmtNum(e.perigee_km, 5)} / ${fmtNum(e.apogee_km, 5)} km</span>
+        <span class="k">Inclination (tilt vs equator)</span><span class="v">${e.i_deg.toFixed(2)}°</span>
+        <span class="k">RAAN (where it crosses northward)</span><span class="v">${e.raan_deg.toFixed(2)}°</span>
+        <span class="k">True anomaly (position on orbit)</span><span class="v">${e.true_anomaly_deg.toFixed(2)}°</span>
+        <span class="k">Eccentricity</span><span class="v">${e.e.toFixed(4)}</span>
+        <span class="k">Period</span><span class="v">${e.period_min.toFixed(1)} min</span>
+        <span class="k">Ballistic coeff. Cd·A/m</span><span class="v">${fmtNum(e.ballistic_coeff)} m²/kg</span>
+      </div></div>
+    <h3>Prediction uncertainty (1σ)</h3>
+    <div class="chart-box" id="ob-sigma"></div>
+    <p class="hint">Lines: analytic covariance growth. Dots: ${info.uncertainty.samples} Monte-Carlo particles (${info.uncertainty.integrator.method}).
+      Along-track error grows fastest - this is why predictions days ahead are uncertain. On the globe the cloud is magnified (see "Uncertainty ×").</p>
+    <h3>Close approaches in the next ${app.panel.applied.horizon_hours} h</h3>
+    ${sc ? `<p class="hint">${fmtInt(sc.catalogue)} objects → ${fmtInt(sc.after_apogee_filter)} after altitude filter → ${fmtInt(sc.candidates_screened)} after orbit-geometry filter, ${sc.steps} time steps of ${sc.step_s}s. Found ${fmtInt(sc.total_found || 0)} approaches &lt; ${app.panel.applied.screen_km} km.</p>
+      <div>${Object.entries(sc.counts || {}).filter(([, v]) => v).map(([k, v]) => actionBadge(k, `${k.replace("_", " ")}: ${v}`)).join(" ")}</div>` : ""}
+    ${conj.length ? `<div class="tablewrap" style="margin-top:8px"><table class="t" id="ob-conj"><thead><tr><th>TCA</th><th>Object</th><th class="r">Miss</th><th class="r">v rel</th><th class="r">Angle</th><th class="r">Pc</th><th>Action</th></tr></thead><tbody>
+      ${conj.slice(0, 60).map((c, k) => `<tr class="click" data-k="${k}"><td class="mono">+${c.tca_h.toFixed(2)}h</td>
+        <td><span class="mono">${c.id}</span><br><span class="muted">${c.status} ${c.size}${c.known ? "" : " · untracked"}</span></td>
+        <td class="r">${c.miss_km < 1 ? (c.miss_km * 1000).toFixed(0) + " m" : c.miss_km.toFixed(2) + " km"}</td>
+        <td class="r">${c.vrel_kms.toFixed(1)}</td><td class="r">${c.angle_deg.toFixed(0)}°</td>
+        <td class="r mono">${c.pc < 1e-12 ? "<1e-12" : c.pc.toExponential(1)}</td><td>${actionBadge(c.action)}</td></tr>`).join("")}
+      </tbody></table></div>
+      <p class="hint">Click a row: the clock jumps to the time of closest approach and the camera flies there. Angle = between the two velocity vectors (90° = crossing, 180° = head-on).</p>`
+      : `<div class="empty">${sc ? "No close approaches within the screening distance." : "Screening not available offline."}</div>`}
+    <div class="run-row"><button class="primary" id="ob-lab">Open encounter lab for this satellite</button></div>`;
+  const an = info.uncertainty.analytic;
+  const snaps = info.uncertainty.snapshots;
+  xyChart($("#ob-sigma"), [
+    { label: "along-track", data: an.t_h.map((t, i) => ({ x: t, y: an.sT[i] * 1000 })), color: "#e76f51" },
+    { label: "radial", data: an.t_h.map((t, i) => ({ x: t, y: an.sR[i] * 1000 })), color: "#60a5fa" },
+    { label: "cross-track", data: an.t_h.map((t, i) => ({ x: t, y: an.sN[i] * 1000 })), color: "#8ab17d" },
+    { label: "MC along-track", data: snaps.map((s) => ({ x: s.t_h, y: s.sigma_rtn_km[1] * 1000 })), color: "#fbbf24", points: 4, width: 0 },
+  ], { xtitle: "hours ahead", ytitle: "metres" });
+  $$("#ob-conj tbody tr").forEach((tr) => (tr.onclick = () => {
+    $$("#ob-conj tr.sel").forEach((x) => x.classList.remove("sel"));
+    tr.classList.add("sel");
+    app.focusConjunction(conj[+tr.dataset.k]);
+  }));
+  $("#ob-lab").onclick = () => { app.showTab("encounter"); };
+}
+
+export function renderRisk(app) {
+  const el = $("#tab-risk");
+  const env = app.state.env;
+  if (!env) { el.innerHTML = '<div class="empty">Computing fleet risk…</div>'; return; }
+  const sb = env.solution.per_band, bb = env.baseline.per_band;
+  const keys = Object.keys(env.baseline.totals.breakdown);
+  el.innerHTML = `
+    <p class="hint">Flux model ("particle in a box"): each active satellite's orbit is sampled 16× through an altitude × latitude
+      density grid of all 500k objects; relative speed comes from the angle between orbital planes. Losses = 1 - exp(-Σ rate).</p>
+    <table class="t"><thead><tr><th>Band</th><th class="r">Active</th><th class="r">Lost/yr BAU</th><th class="r">Lost/yr sol.</th><th class="r">Vulnerable</th><th class="r">v rel</th></tr></thead><tbody>
+    ${Object.keys(sb).map((b) => `<tr><td>${b}</td><td class="r">${fmtInt(sb[b].n_active)}</td><td class="r bad">${fmtNum(bb[b].expected_losses_per_year)}</td>
+      <td class="r good">${fmtNum(sb[b].expected_losses_per_year)}</td><td class="r">${fmtInt(bb[b].vulnerable)} → ${fmtInt(sb[b].vulnerable)}</td><td class="r">${sb[b].mean_vrel_kms.toFixed(2)} km/s</td></tr>`).join("")}
+    </tbody></table>
+    <h3>What destroys satellites (per year, whole fleet)</h3>
+    <div class="chart-box tall" id="rk-break"></div>
+    <h3>Collision avoidance under uncertainty</h3>
+    <div class="chart-box" id="rk-cam"></div>
+    <p class="hint">Share of real collisions avoided vs the manoeuvre threshold, from a Monte-Carlo of noisy Pc decisions (10 cm fragment vs a LEO satellite).
+      With today's tracking the combined error σ<sub>B</sub> is so large that Pc stays tiny even for true hits - <b>probability dilution</b>:
+      "collision avoidance alone fails". The sensor network shrinks σ<sub>B</sub> and makes avoidance work again. Dotted line = your threshold.</p>
+    <div class="grid2" style="margin-bottom:8px">${Object.keys(sb).filter((b) => b !== "GRAVEYARD").map((b) => `<span class="k">${b} CAM effectiveness (intact / debris / 1-4 cm)</span>
+      <span class="v">${pct(sb[b].cam_effectiveness.intact)} / ${pct(sb[b].cam_effectiveness.debris)} / ${pct(sb[b].cam_effectiveness.small_fragments)}</span>`).join("")}</div>
+    <h3>Encounter angles (how debris comes across)</h3>
+    <div class="chart-box" id="rk-ang"></div>
+    <p class="hint">LEO: most hits arrive at 60-160° (crossing to near head-on) at ~9 km/s. GEO/graveyard: shallow angles at ~0.1-0.5 km/s from drifting inclined objects.</p>
+    <h3>Object density by altitude (LEO)</h3>
+    <div class="chart-box" id="rk-dens"></div>
+    <h3>Most exposed active satellites</h3>
+    <div class="tablewrap"><table class="t" id="rk-top"><thead><tr><th>ID</th><th>Band</th><th class="r">Alt</th><th class="r">Inc</th><th class="r">P(loss)/yr</th><th>Shield</th></tr></thead><tbody>
+    ${env.solution.top_at_risk.map((r) => `<tr class="click" data-idx="${r.index}"><td class="mono">${r.id}</td><td>${r.band}</td><td class="r">${r.alt_km}</td><td class="r">${r.inc_deg}°</td><td class="r">${pct(r.p_loss, 2)}</td><td>${r.shielded ? "✓" : ""}</td></tr>`).join("")}
+    </tbody></table></div>`;
+  barChart($("#rk-break"), keys, [
+    { label: "business as usual", data: keys.map((k) => env.baseline.totals.breakdown[k]), color: COL.base },
+    { label: "with solution", data: keys.map((k) => env.solution.totals.breakdown[k]), color: COL.sol },
+  ], { horizontal: true });
+  const ct = env.cam_tradeoff;
+  const curves = Object.entries(ct.curves);
+  xyChart($("#rk-cam"), [
+    ...curves.map(([label, c], i) => ({ label: `${label} (σB ${c.sigma_b_m.toFixed(0)} m)`, data: ct.thresholds.map((t, k) => ({ x: t, y: c.risk_reduction[k] })), color: i ? COL.sol : COL.base })),
+    { label: "threshold", data: [{ x: ct.chosen, y: 0 }, { x: ct.chosen, y: 1 }], color: "#94a3b8", dash: [3, 3], width: 1 },
+  ], { xlog: true, xtitle: "manoeuvre threshold Pc", ytitle: "collisions avoided", ymax: 1 });
+  const hist = env.solution.encounter_angle_hist?.hist || {};
+  const centers = Array.from({ length: 36 }, (_, i) => 2.5 + 5 * i);
+  lineChart($("#rk-ang"), centers.map((c) => c.toFixed(0) + "°"), Object.entries(hist).filter(([b]) => b !== "GRAVEYARD").map(([b, h]) => ({ label: b, data: h, color: COL.bands[b] })), { ytitle: "share" });
+  const d = env.density;
+  const leo = d.alt_lo.map((a, i) => [a, i]).filter(([a]) => a < 2000);
+  lineChart($("#rk-dens"), leo.map(([a]) => a), d.groups.map((g, gi) => ({ label: g, data: leo.map(([, i]) => d.density[gi][i] * 1e9), color: ["#38bdf8", "#f59e0b", "#fb923c", "#94a3b8", "#e879f9"][gi], width: 1.5 })),
+    { ylog: true, ytitle: "objects per 10⁹ km³", xtitle: "altitude km" });
+  $$("#rk-top tbody tr").forEach((tr) => (tr.onclick = () => app.select(+tr.dataset.idx)));
+}
+
+export function renderFuture(app) {
+  const el = $("#tab-future");
+  const pr = app.state.proj;
+  if (!pr) { el.innerHTML = `<div class="empty"><div class="spinner" style="margin:0 auto 10px"></div>Running the ${app.panel.applied.years}-year debris cascade model and optimising debris-removal targeting with autograd…</div>`; return; }
+  const b = pr.baseline, s = pr.solution;
+  const years = b.years;
+  const fragB = totalSeries(b.fragments), fragS = totalSeries(s.fragments);
+  const sens = pr.lever_sensitivity;
+  const al = pr.adr_allocation;
+  el.innerHTML = `
+    <div class="kpis">
+      <div class="kpi"><div class="k">Destroyed in ${years.length} y · business as usual</div><div class="v bad">${fmtInt(b.cumulative_lost)}</div></div>
+      <div class="kpi"><div class="k">Destroyed in ${years.length} y · with solution</div><div class="v good">${fmtInt(s.cumulative_lost)}</div></div>
+      <div class="kpi"><div class="k">Fragments in year ${years.length}</div><div class="vs"><span class="b">${fmtInt(fragB.at(-1))}</span><span class="s">${fmtInt(fragS.at(-1))}</span></div></div>
+      <div class="kpi"><div class="k">Collisions / yr in year ${years.length}</div><div class="vs"><span class="b">${fmtInt(b.catastrophic_per_year.at(-1))}</span><span class="s">${fmtInt(s.catastrophic_per_year.at(-1))}</span></div></div>
+    </div>
+    <h3>Active satellites destroyed per year</h3><div class="chart-box" id="fu-lost"></div>
+    <h3>Debris population (catalogue-size fragments)</h3><div class="chart-box" id="fu-frag"></div>
+    <h3>Dead satellites in orbit</h3><div class="chart-box" id="fu-dead"></div>
+    ${sens ? `<h3>Which lever saves the most satellites?</h3><div class="chart-box" id="fu-sens"></div>
+      <p class="hint">Each lever switched on alone on top of business as usual. Together: ${fmtInt(sens.baseline_lost - sens.all_levers_lost)} saved.
+      Prevention (disposal law) and protection (shields) dominate; removal is a slow but compounding brake on the cascade.</p>` : ""}
+    ${al ? `<h3>Where should the removal tugs work? (autograd)</h3><div class="chart-box" id="fu-adr"></div>
+      <p class="hint">The ${years.length}-year model is differentiable: PyTorch back-propagates "satellites destroyed" through every collision,
+      fragmentation and decay step to the share of removals per altitude shell. Optimised: ${fmtInt(s.cumulative_lost)} losses vs ${fmtInt(al.cumulative_lost_uniform)} with untargeted removal.</p>` : ""}
+    <p class="hint">Shell model: 27 altitude shells, species active / dead / fragments / lethal small fragments; launches, retirement & disposal,
+      drag decay, collisions with the NASA breakup model and the 40 J/g catastrophic threshold. See docs/ASSUMPTIONS.md.</p>`;
+  lineChart($("#fu-lost"), years, [
+    { label: "business as usual", data: b.lost_per_year, color: COL.base },
+    { label: "with solution", data: s.lost_per_year, color: COL.sol },
+  ], { xtitle: "years from 2199" });
+  lineChart($("#fu-frag"), years, [
+    { label: "BAU", data: fragB, color: COL.base }, { label: "solution", data: fragS, color: COL.sol },
+    { label: "BAU · LEO only", data: b.fragments.LEO, color: COL.base, dash: [4, 4], width: 1 },
+    { label: "solution · LEO only", data: s.fragments.LEO, color: COL.sol, dash: [4, 4], width: 1 },
+  ], { ylog: true });
+  lineChart($("#fu-dead"), years, [
+    { label: "BAU", data: totalSeries(b.dead), color: COL.base }, { label: "solution", data: totalSeries(s.dead), color: COL.sol },
+  ]);
+  if (sens) {
+    const rows = [...sens.levers].sort((a, c) => c.saved - a.saved);
+    barChart($("#fu-sens"), rows.map((r) => r.lever), [{ label: "satellites saved", data: rows.map((r) => r.saved), color: COL.sol }], { horizontal: true });
+  }
+  if (al) {
+    const lbl = al.shell_lo.map((lo, i) => `${lo}-${al.shell_hi[i]}`);
+    const keep = al.share.map((w, i) => [w, i]).filter(([w]) => w > 0.002);
+    barChart($("#fu-adr"), keep.map(([, i]) => lbl[i] + " km"), [{ label: "share of removals", data: keep.map(([w]) => w * 100), color: "#38bdf8" }], { ytitle: "%" });
+  }
+}
+
+export function renderADR(app) {
+  const el = $("#tab-adr");
+  const adr = app.state.env?.adr;
+  if (!adr) { el.innerHTML = '<div class="empty">Computing…</div>'; return; }
+  el.innerHTML = `
+    <p class="hint"><b>Criticality</b> = collisions per year × fragments it would release × how long they would stay (decay time)
+      × how many active satellites share its orbit. Large dead objects are captured whole - never fragmented.
+      The top ${adr.targets.length} of ${fmtInt(adr.candidates)} dead satellites hold ${pct(adr.top_share_of_criticality, 1)} of the total criticality.</p>
+    <div class="tablewrap" style="max-height:520px"><table class="t" id="adr-t"><thead><tr><th>#</th><th>ID</th><th class="r">Alt</th><th class="r">Mass</th><th class="r">Hits/yr</th><th class="r">Fragments</th><th class="r">Δv</th></tr></thead><tbody>
+    ${adr.targets.map((r) => `<tr class="click" data-idx="${r.index}" title="${r.method}"><td>${r.rank}</td><td><span class="mono">${r.id}</span><br><span class="muted">${r.band} · ${r.operator}</span></td>
+      <td class="r">${fmtInt(r.alt_km)} km</td><td class="r">${r.mass_kg >= 10000 ? (r.mass_kg / 1000).toFixed(0) + " t" : fmtInt(r.mass_kg) + " kg"}</td>
+      <td class="r">${r.collisions_per_year.toExponential(1)}</td><td class="r">${fmtInt(r.fragments_if_hit)}</td><td class="r">${fmtInt(r.delta_v_ms)} m/s</td></tr>`).join("")}
+    </tbody></table></div>
+    <div class="card" id="adr-detail"><span class="muted">Click a target to fly to it and watch the servicer tug capture it.</span></div>`;
+  $$("#adr-t tbody tr").forEach((tr) => (tr.onclick = () => {
+    $$("#adr-t tr.sel").forEach((x) => x.classList.remove("sel"));
+    tr.classList.add("sel");
+    const r = adr.targets.find((t) => t.index === +tr.dataset.idx);
+    $("#adr-detail").innerHTML = `<h4><span class="mono">${r.id}</span> · rank ${r.rank}</h4><div class="grid2">
+      <span class="k">Method</span><span class="v" style="text-align:left">${r.method}</span>
+      <span class="k">Δv for disposal</span><span class="v">${r.delta_v_ms} m/s</span>
+      <span class="k">Natural decay</span><span class="v">${fmtNum(r.decay_years_per_100km)} y per 100 km</span>
+      <span class="k">If hit (≥10 cm fragments)</span><span class="v">${fmtInt(r.fragments_if_hit)}</span></div>`;
+    app.select(r.index, { tug: true });
+  }));
+}
+
+export function renderEncounter(app) {
+  const el = $("#tab-encounter");
+  const st = app.state.enc;
+  const info = app.state.object;
+  const target = info ? `${info.id} (${info.band}, ${info.status})` : "the selected satellite";
+  el.innerHTML = `
+    <p class="hint">What should we do if a <b>small</b>, <b>medium</b> or <b>large</b> piece of debris comes across? Set up an encounter against
+      <b>${target}</b>; the PyTorch engine computes Pc from the covariance model, applies the playbook, plans the response and shows it in 3-D.</p>
+    <div class="segrow" id="en-size">
+      <button data-s="small" class="seg">Small · 2 cm</button><button data-s="medium" class="seg">Medium · 30 cm</button><button data-s="large" class="seg">Large · dead 2.5 t sat</button>
+    </div>
+    <div class="formgrid">
+      <span>Warning time</span><input type="range" id="en-lead" min="1" max="72" step="1" value="${st.lead_h}"><span class="mono" id="en-lead-v">${st.lead_h} h</span>
+      <span>Predicted miss</span><input type="range" id="en-miss" min="5" max="2000" step="5" value="${st.miss_m}"><span class="mono" id="en-miss-v">${st.miss_m} m</span>
+      <span>Encounter angle</span><input type="range" id="en-ang" min="5" max="175" step="5" value="${st.angle_deg}"><span class="mono" id="en-ang-v">${st.angle_deg}°</span>
+    </div>
+    <div class="run-row"><button class="primary" id="en-run">▶ Simulate encounter</button><button class="ghost" id="en-3d">View in 3-D</button></div>
+    <div id="en-out">${st.result ? "" : '<div class="empty">Choose a size and press Simulate.</div>'}</div>`;
+  $$("#en-size button").forEach((b) => {
+    b.classList.toggle("on", b.dataset.s === st.size);
+    b.onclick = () => { st.size = b.dataset.s; renderEncounter(app); app.runEncounter(); };
+  });
+  const bind = (id, key, unit) => {
+    const inp = $("#" + id);
+    inp.oninput = () => { st[key] = +inp.value; $("#" + id + "-v").textContent = inp.value + unit; };
+  };
+  bind("en-lead", "lead_h", " h"); bind("en-miss", "miss_m", " m"); bind("en-ang", "angle_deg", "°");
+  $("#en-run").onclick = () => app.runEncounter();
+  $("#en-3d").onclick = () => st.result && app.enterLab(st.result);
+  if (st.result) renderEncounterResult(app, st.result);
+}
+
+function col(r, title, cls) {
+  const d = r.decision, k = r.risk, c = r.consequence;
+  return `<div class="col ${cls}"><h4>${title}</h4>
+    ${actionBadge(d.action, d.label)}
+    <p class="hint">${d.text}</p>
+    <div class="grid2">
+      <span class="k">Debris visible to operator</span><span class="v">${r.debris.tracked ? "yes" : "no"} (limit ${r.debris.detection_threshold_cm.toFixed(1)} cm)</span>
+      <span class="k">Combined σ (B-plane)</span><span class="v">${fmtInt(k.sigma_b_m)} m</span>
+      <span class="k">Pc at warning</span><span class="v">${k.pc.toExponential(1)}</span>
+      <span class="k">Decision threshold</span><span class="v">${d.threshold.toExponential(0)}</span>
+      ${r.burn ? `<span class="k">Burn</span><span class="v">${r.burn.dv_ms < 1 ? (r.burn.dv_ms * 1000).toFixed(1) + " mm/s" : r.burn.dv_ms.toFixed(2) + " m/s"} ${r.burn.direction}</span>
+        <span class="k">Miss after burn</span><span class="v">${fmtInt(k.miss_after_m)} m</span><span class="k">Pc after</span><span class="v">${k.pc_after.toExponential(1)}</span>` : ""}
+      <span class="k">Shield kit fitted</span><span class="v">${c.shielded ? "yes" : "no"}${c.shield_stops ? " · stops it" : ""}</span>
+      <span class="k">P(satellite lost)</span><span class="v ${k.p_loss_after < k.p_loss_before ? "good" : ""}">${k.p_loss_before.toExponential(1)} → ${k.p_loss_after.toExponential(1)}</span>
+    </div></div>`;
+}
+
+export function renderEncounterResult(app, res) {
+  const s = res.solution, b = res.baseline;
+  const c = s.consequence, pb = s.playbook;
+  $("#en-out").innerHTML = `
+    <div class="compare">${col(b, "Business as usual", "base")}${col(s, "With our solution", "sol")}</div>
+    <div class="card"><h4>If it hits: consequence</h4><div class="grid2">
+      <span class="k">Impact energy</span><span class="v">${fmtNum(c.energy_mj)} MJ (${fmtNum(c.emr_j_g)} J/g)</span>
+      <span class="k">Catastrophic break-up (&gt;40 J/g)</span><span class="v ${c.catastrophic ? "bad" : "good"}">${c.catastrophic ? "YES" : "no"}</span>
+      <span class="k">New fragments ≥10 cm / ≥1 cm</span><span class="v">${fmtInt(c.fragments_10cm)} / ${fmtInt(c.fragments_1cm)}</span>
+      <span class="k">Relative speed · angle</span><span class="v">${s.geometry.vrel_kms.toFixed(2)} km/s · ${s.geometry.angle_deg}°</span></div></div>
+    <div class="card"><h4>Playbook · ${s.debris.size_class} debris (${pb.range})</h4>
+      <p class="hint">${pb.threat}</p>
+      <b>Do first</b><ul class="tight">${pb.primary.map((x) => `<li>${x}</li>`).join("")}</ul>
+      <b>Then</b><ul class="tight">${pb.secondary.map((x) => `<li>${x}</li>`).join("")}</ul>
+      <b>Never</b><ul class="tight never">${pb.never.map((x) => `<li>${x}</li>`).join("")}</ul></div>`;
+}
+
+// ------------------------------------------------------------------ launch planner tab
+const PHASE_CSS = ["#fbbf24", "#38bdf8", "#c084fc", "#2dd4bf"];
+export const fmtOdds = (p) => (p === null || p === undefined ? "–" : p <= 0 ? "≈ 0" : p >= 0.01 ? (p * 100).toFixed(2) + "%" : "1 in " + Math.round(1 / p).toLocaleString());
+const fmtDur = (s) => (s >= 3600 ? (s / 3600).toFixed(1) + " h" : s >= 60 ? (s / 60).toFixed(1) + " min" : s.toFixed(0) + " s");
+
+export function renderLaunch(app) {
+  const el = $("#tab-launch");
+  const L = app.launchState;
+  const opts = app.launchOptions || { sites: {}, targets: {} };
+  const o = L.opts;
+  const targets = Object.entries(opts.targets);
+  el.innerHTML = `
+    <p class="hint">Plan how a new spacecraft (a HALO servicer, sensor picket or replacement satellite) gets <b>through</b> the debris.
+      PyTorch scans every launch slot in the window against the tracked catalogue (launch collision avoidance), flies
+      ascent → parking orbit → transfer → final orbit, and integrates the debris flux of every band it crosses.</p>
+    <h3>Destination</h3>
+    <div class="segrow" id="la-target">${targets.map(([k, t]) => `<button class="seg" data-t="${k}" title="${t.name}">${k}<br><span class="muted">${Math.round(t.alt).toLocaleString()} km · ${t.inc}°</span></button>`).join("")}</div>
+    <div class="formgrid">
+      <span>Launch site</span><select id="la-site">${Object.entries(opts.sites).map(([k, s]) => `<option value="${k}" ${k === o.site ? "selected" : ""}>${s.name} (${s.lat.toFixed(1)}°)</option>`).join("")}</select>
+      <span>Window length</span><input type="range" id="la-win" min="15" max="180" step="15" value="${o.window_min}"><span class="mono" id="la-win-v">${o.window_min} min</span>
+      <span>Slot spacing</span><input type="range" id="la-step" min="1" max="10" step="1" value="${o.window_step_min}"><span class="mono" id="la-step-v">${o.window_step_min} min</span>
+      <span>Parking orbit</span><input type="range" id="la-park" min="180" max="400" step="10" value="${o.parking_alt}"><span class="mono" id="la-park-v">${o.parking_alt} km</span>
+      <span>Spacecraft radius</span><input type="range" id="la-rad" min="0.5" max="8" step="0.5" value="${o.sc_radius_m}"><span class="mono" id="la-rad-v">${o.sc_radius_m} m</span>
+      <span>Rocket reliability</span><input type="range" id="la-rel" min="0.9" max="0.999" step="0.001" value="${o.vehicle_reliability}"><span class="mono" id="la-rel-v">${(o.vehicle_reliability * 100).toFixed(1)}%</span>
+      <span>Shield kit fitted</span><label class="switch" style="grid-column: span 2"><input type="checkbox" id="la-shield" ${o.shielded ? "checked" : ""}> stuffed-Whipple panels</label>
+    </div>
+    <div class="run-row"><button class="primary" id="la-run">▶ Plan launch with PyTorch</button><button class="ghost" id="la-watch" ${L.result ? "" : "disabled"}>🚀 Watch</button></div>
+    <div id="la-out">${L.loading ? '<div class="empty"><div class="spinner" style="margin:0 auto 10px"></div>Scanning launch slots against 500k objects and integrating debris flux…</div>' : L.error ? `<div class="empty">${L.error}</div>` : ""}</div>`;
+  $$("#la-target button").forEach((b) => {
+    b.classList.toggle("on", b.dataset.t === o.target);
+    b.onclick = () => { o.target = b.dataset.t; app.planLaunch(); };
+  });
+  $("#la-site").onchange = (e) => { o.site = e.target.value; };
+  const bind = (id, key, fmt) => {
+    const inp = $("#" + id);
+    inp.oninput = () => { o[key] = +inp.value; $("#" + id + "-v").textContent = fmt(+inp.value); };
+  };
+  bind("la-win", "window_min", (v) => v + " min");
+  bind("la-step", "window_step_min", (v) => v + " min");
+  bind("la-park", "parking_alt", (v) => v + " km");
+  bind("la-rad", "sc_radius_m", (v) => v + " m");
+  bind("la-rel", "vehicle_reliability", (v) => (v * 100).toFixed(1) + "%");
+  $("#la-shield").onchange = (e) => { o.shielded = e.target.checked; };
+  $("#la-run").onclick = () => app.planLaunch();
+  $("#la-watch").onclick = () => L.result && app.enterLaunch(L.result);
+  if (L.result && !L.loading) renderLaunchResult(app, L.result);
+}
+
+function renderLaunchResult(app, r) {
+  const sv = r.survival, dv = r.dv;
+  const tripHit = 1 - sv.debris_trip;
+  const win = r.window;
+  const best = r.best_offset_min;
+  const slotRows = (lbl, rows) => (rows.length ? rows.slice(0, 5) : [null]).map((a) => (a
+    ? `<tr><td>${lbl}</td><td class="mono">${a.id}<br><span class="muted">${a.status} ${a.size}</span></td><td class="r">${fmtInt(a.alt_km)} km</td><td class="r">${(a.miss_km * 1000).toFixed(0)} m</td><td class="r">${a.pc.toExponential(1)}</td></tr>`
+    : `<tr><td>${lbl}</td><td colspan="4" class="muted">no tracked object within ${r.settings.close_km} km</td></tr>`)).join("");
+  $("#la-out").innerHTML = `
+    <div class="kpis" style="margin-top:6px">
+      <div class="kpi wide"><div class="k">Chance the spacecraft reaches ${r.target.name} intact</div>
+        <div class="surv good">${(sv.to_final_orbit * 100).toFixed(2)}%</div>
+        <div class="bar-surv"><div style="width:${(sv.to_final_orbit * 100).toFixed(1)}%"></div></div>
+        <div class="d muted">rocket ${(sv.vehicle * 100).toFixed(2)}% × debris during the trip ${(sv.debris_trip * 100).toFixed(5)}%</div></div>
+      <div class="kpi"><div class="k">Debris hit during the trip</div><div class="v">${fmtOdds(tripHit)}</div>
+        <div class="d muted">random slot, no shield: ${fmtOdds(1 - sv.naive_debris_trip)}</div></div>
+      <div class="kpi"><div class="k">Survives 1st year in orbit</div><div class="v">${(sv.first_year_in_orbit * 100).toFixed(3)}%</div>
+        <div class="d muted">mission total ${(sv.mission_first_year * 100).toFixed(2)}%</div></div>
+      <div class="kpi"><div class="k">Launch slots open</div><div class="v">${sv.open_windows}/${sv.candidates}</div>
+        <div class="d muted">best: T+${best.toFixed(0)} min</div></div>
+      <div class="kpi"><div class="k">Total Δv</div><div class="v">${dv.total_kms.toFixed(2)} km/s</div>
+        <div class="d muted">${fmtInt(dv.propellant_kg)} kg propellant in space</div></div>
+    </div>
+    <h3>Launch window (each bar = one launch slot)</h3>
+    <div class="chart-box" id="la-win-chart"></div>
+    <p class="hint">Bar = tracked objects passing within ${r.settings.close_km} km of the rocket while it crosses LEO. Red = slot closed
+      (Pc ≥ ${app.panel.applied.pc_maneuver.toExponential(0)} or a pass within ${r.settings.closure_km} km). Yellow = chosen slot.</p>
+    <h3>Survival, phase by phase</h3>
+    <table class="t"><thead><tr><th>Phase</th><th class="r">Duration</th><th class="r">Altitude</th><th class="r">Rocket/burn</th><th class="r">Debris hit</th><th class="r">Survival</th></tr></thead><tbody>
+    ${r.phases.map((p, i) => `<tr><td><span class="phase-dot" style="background:${PHASE_CSS[i]}"></span>${p.name}</td><td class="r">${fmtDur(p.duration_s)}</td>
+      <td class="r">${fmtInt(p.alt_min)}–${fmtInt(p.alt_max)} km</td><td class="r">${(p.p_vehicle * 100).toFixed(1)}%</td>
+      <td class="r" title="tracked ${fmtOdds(p.p_hit_tracked)} · untracked ${fmtOdds(p.p_hit_untracked)} · 1-4 cm ${fmtOdds(p.p_hit_small)}">${fmtOdds(p.p_hit)}</td>
+      <td class="r">${(p.survival * 100).toFixed(3)}%</td></tr>`).join("")}
+    </tbody></table>
+    <h3>Bands crossed</h3>
+    <table class="t"><thead><tr><th>Band</th><th class="r">Time</th><th class="r">Crossings</th><th class="r">Debris speed</th><th class="r">Hit risk</th></tr></thead><tbody>
+    ${r.bands.filter((b) => b.time_s > 0).map((b) => `<tr><td>${b.band}</td><td class="r">${fmtDur(b.time_s)}</td><td class="r">${b.crossings}</td>
+      <td class="r">${b.mean_vrel.toFixed(1)} km/s</td><td class="r">${fmtOdds(b.p_hit)}</td></tr>`).join("")}
+    </tbody></table>
+    <h3>Flight plan & Δv budget</h3>
+    <div class="grid2">
+      <span class="k">Launch azimuth · initial inclination</span><span class="v">${r.azimuth_deg.toFixed(1)}° · ${r.initial_inclination_deg.toFixed(1)}°</span>
+      <span class="k">Ascent (incl. ~1.6 km/s losses)</span><span class="v">${dv.ascent_kms.toFixed(2)} km/s</span>
+      <span class="k">Earth-rotation bonus</span><span class="v">${(dv.earth_rotation_bonus_kms * 1000).toFixed(0)} m/s</span>
+      <span class="k">Transfer burn (perigee)</span><span class="v">${(dv.transfer_kms * 1000).toFixed(0)} m/s</span>
+      <span class="k">Apogee burn${r.plane_change_deg > 0.01 ? " + " + r.plane_change_deg.toFixed(1) + "° plane change" : ""}</span><span class="v">${(dv.apogee_kms * 1000).toFixed(0)} m/s</span>
+    </div>
+    ${r.events.map((e) => `<div class="finding info"><div class="ft"><span>${e.name}</span><span class="fv">T+${fmtDur(e.t_s)}</span></div><div class="fd">${e.detail}</div></div>`).join("")}
+    <h3>Closest tracked objects: chosen vs worst slot</h3>
+    <table class="t"><thead><tr><th>Slot</th><th>Object</th><th class="r">Alt</th><th class="r">Miss</th><th class="r">Pc</th></tr></thead><tbody>
+    ${slotRows("best", r.best_window_approaches)}${slotRows("worst", r.worst_window_approaches)}
+    </tbody></table>
+    <p class="hint">Why it works: the rocket parks at ${r.parking_alt_km} km (below most debris), waits for the equator crossing so the
+      apogee lands on a node${r.plane_change_deg > 0.01 ? " (cheap plane change there)" : ""}, then crosses the dense 500–1,000 km shell in minutes.
+      The real exposure starts once it stays in orbit, which is why it carries a shield kit.</p>`;
+  const colors = win.map((w) => (Math.abs(w.offset_min - best) < 1e-6 ? "#fbbf24" : w.open ? "#22c55e" : "#ef4444"));
+  barChart($("#la-win-chart"), win.map((w) => "+" + w.offset_min.toFixed(0)),
+    [{ label: "close passes", data: win.map((w) => w.n_close + 0.08), color: colors }], { ytitle: "objects < " + r.settings.close_km + " km" });
+}

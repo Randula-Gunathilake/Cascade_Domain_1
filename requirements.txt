@@ -1,0 +1,5 @@
+torch>=2.2
+numpy>=1.26
+pandas>=2.1
+matplotlib>=3.8   # optional: figures for the report
+pypdf>=4.0        # optional: only used to read the problem statement

@@ -1,0 +1,227 @@
+"""
+High-level service used by both the HTTP server and the batch runner.
+
+Holds the catalogue and pre-computed environment in memory and exposes one
+method per UI panel.  Results are cached by the parameters they depend on.
+"""
+from __future__ import annotations
+
+import json
+import math
+import threading
+import time
+from collections import OrderedDict
+from pathlib import Path
+
+import numpy as np
+import torch
+
+from .config import PARAM_SCHEMA, BASELINE_OVERRIDES, SimParams
+from .conjunction import screen_target
+from .data import BANDS, ROOT, SIZES, STATUSES, load_catalog, summarize
+from .encounter import PRESETS, run_encounter
+from .kessler import ShellModel, project
+from .launch import SITES, TARGETS, plan_launch
+from .orbits import RE
+from .risk import Environment, adr_targets, cam_tradeoff_curve, fleet_risk
+from .uncertainty import monte_carlo_cloud
+
+VIZ_DATA = ROOT / "viz" / "data"
+
+
+def _clean(o):
+    """Make results JSON-safe (no NaN/Inf, no tensors)."""
+    if isinstance(o, dict):
+        return {k: _clean(v) for k, v in o.items() if not str(k).startswith("_")}
+    if isinstance(o, (list, tuple)):
+        return [_clean(v) for v in o]
+    if isinstance(o, torch.Tensor):
+        return _clean(o.tolist())
+    if isinstance(o, (np.floating, np.integer)):
+        o = o.item()
+    if isinstance(o, float):
+        return o if math.isfinite(o) else None
+    return o
+
+
+class LRU(OrderedDict):
+    def __init__(self, n=24):
+        super().__init__()
+        self.n = n
+
+    def get_or(self, key, fn):
+        if key in self:
+            self.move_to_end(key)
+            return self[key]
+        v = fn()
+        self[key] = v
+        if len(self) > self.n:
+            self.popitem(last=False)
+        return v
+
+
+def _key(p: SimParams, keys=None):
+    d = p.to_dict() if keys is None else p.subset(keys)
+    return json.dumps(d, sort_keys=True)
+
+
+class SimService:
+    def __init__(self, verbose=True):
+        t = time.time()
+        self.cat = load_catalog(verbose=verbose)
+        self.env = Environment(self.cat)
+        self.shells = ShellModel(self.env)
+        self.lock = threading.Lock()
+        self.cache = LRU(48)
+        self._warm_logits = None
+        self.summary = summarize(self.cat)
+        if verbose:
+            print(f"[service] ready in {time.time() - t:.1f}s")
+
+    def warm_up(self):
+        """Prime the autograd optimiser in the background so the first Recompute is fast."""
+        def job():
+            try:
+                self.projection(SimParams())
+            except Exception as e:  # pragma: no cover
+                print("[service] warm-up failed:", e)
+        threading.Thread(target=job, daemon=True).start()
+
+    # ------------------------------------------------------------------
+    def schema(self):
+        return dict(params=PARAM_SCHEMA, baseline_overrides=BASELINE_OVERRIDES)
+
+    def get_summary(self):
+        return _clean(self.summary)
+
+    def resolve(self, ident) -> int:
+        if ident is None:
+            raise KeyError("no object given")
+        if isinstance(ident, int) or (isinstance(ident, str) and ident.isdigit()):
+            return int(ident)
+        return self.cat.find(str(ident).strip().upper())
+
+    # ------------------------------------------------------------------
+    def environment(self, p: SimParams):
+        def run():
+            with self.lock:
+                sol = fleet_risk(self.env, p)
+                base = fleet_risk(self.env, p.baseline(), with_detail=False)
+                adr = adr_targets(self.env, p)
+                curve = cam_tradeoff_curve(p)
+                dens = self.env.density_profile()
+            return _clean(dict(solution=sol, baseline=base, adr=adr, cam_tradeoff=curve, density=dens))
+        return self.cache.get_or(("env", _key(p)), run)
+
+    def projection(self, p: SimParams):
+        def run():
+            with self.lock:
+                out = project(self.shells, p, warm=self._warm_logits)
+                if out.get("_logits") is not None:
+                    self._warm_logits = out["_logits"]
+                out["lever_sensitivity"] = self.lever_sensitivity(p)
+            return _clean(out)
+        return self.cache.get_or(("proj", _key(p)), run)
+
+    def object_info(self, ident, p: SimParams, screen=True):
+        idx = self.resolve(ident)
+        cat = self.cat
+
+        def run():
+            with self.lock:
+                el1 = cat.el.index(torch.tensor([idx]))
+                row = cat.df.iloc[idx]
+                mc = monte_carlo_cloud(el1, int(cat.band[idx]), int(cat.size[idx]), p)
+                sc = screen_target(cat, idx, p) if screen else None
+                n = math.sqrt(398600.4418 / float(el1.a[0]) ** 3)
+            info = dict(
+                index=idx, id=row.satellite_id, status=row.status, band=row.orbital_band, size=row.size_class,
+                operator=row.origin, purpose=row.purpose, launch_year=int(row.launch_year),
+                lifespan_years=int(row.lifespan_years), mass_kg=float(row.mass_kg), tracked=bool(row.tracked),
+                elements=dict(a_km=float(el1.a[0]), alt_km=float(row.altitude_km), e=float(row.eccentricity),
+                              i_deg=float(row.inclination_deg), raan_deg=float(row.raan_deg),
+                              argp_deg=0.0, true_anomaly_deg=float(row.true_anomaly_deg),
+                              mean_anomaly_deg=math.degrees(float(el1.M0[0])) % 360,
+                              perigee_km=float(row.perigee_km), apogee_km=float(row.apogee_km),
+                              period_min=2 * math.pi / n / 60, radius_m=float(row.radius_m),
+                              ballistic_coeff=float(el1.bc[0])),
+                uncertainty=mc, screening=sc,
+            )
+            return _clean(info)
+        return self.cache.get_or(("obj", idx, screen, _key(p)), run)
+
+    def encounter(self, ident, size_class, p: SimParams, lead_h=24.0, miss_m=120.0, angle_deg=85.0,
+                  tracked=None, shielded=None):
+        idx = self.resolve(ident)
+        key = ("enc", idx, size_class, lead_h, miss_m, angle_deg, tracked, shielded, _key(p))
+
+        def run():
+            with self.lock:
+                now = run_encounter(self.cat, idx, size_class, p, lead_h, miss_m, angle_deg, tracked, shielded)
+                base = run_encounter(self.cat, idx, size_class, p.baseline(), lead_h, miss_m, angle_deg, tracked,
+                                     False if shielded is None else shielded)
+            return _clean(dict(solution=now, baseline=base))
+        return self.cache.get_or(key, run)
+
+    def launch(self, p: SimParams, opts: dict):
+        allowed = {"target", "site", "target_alt", "target_inc", "parking_alt", "window_start_h", "window_min",
+                   "window_step_min", "sc_radius_m", "sc_mass_kg", "shielded", "vehicle_reliability",
+                   "burn_reliability", "close_km", "closure_km"}
+        kw = {k: v for k, v in (opts or {}).items() if k in allowed and v is not None}
+        for k in ("window_min", "window_step_min"):
+            if k in kw:
+                kw[k] = float(kw[k])
+        kw["window_min"] = min(kw.get("window_min", 60.0), 240.0)
+        kw["window_step_min"] = max(kw.get("window_step_min", 3.0), 1.0)
+        key = ("launch", json.dumps(kw, sort_keys=True), _key(p))
+
+        def run():
+            with self.lock:
+                return _clean(plan_launch(self.env, p, **kw))
+        return self.cache.get_or(key, run)
+
+    def launch_options(self):
+        return dict(sites=SITES, targets=TARGETS)
+
+    def lever_sensitivity(self, p: SimParams):
+        """One lever at a time on top of business-as-usual: satellites saved over the projection."""
+        base = p.baseline()
+        levers = {
+            "Space-based sensor network": dict(sensor_upgrade=p.sensor_upgrade),
+            "In-orbit shield kits": dict(shield_fraction=p.shield_fraction),
+            "Active Debris Removal": dict(adr_per_year=p.adr_per_year),
+            "Disposal compliance (law)": dict(pmd_compliance=p.pmd_compliance),
+            "Laser nudging": dict(laser_nudge=p.laser_nudge),
+        }
+        run = lambda q: float(self.shells.run(q, dt=0.5, record=False)["cum_lost"])
+        base_lost = run(base)
+        rows = [dict(lever=k, saved=base_lost - run(base.replace(**kw))) for k, kw in levers.items()]
+        full = run(p)
+        return dict(baseline_lost=base_lost, all_levers_lost=full, levers=rows)
+
+    # ------------------------------------------------------------------
+    def export_objects(self, force=False):
+        """Binary point cloud for the GPU viewer: float32 rows
+        [a_km, e, i, raan, argp, M0, code, catalogue_index] in random order."""
+        VIZ_DATA.mkdir(parents=True, exist_ok=True)
+        path = VIZ_DATA / "objects.bin"
+        meta_path = VIZ_DATA / "objects_meta.json"
+        if path.exists() and meta_path.exists() and not force:
+            return path
+        cat = self.cat
+        n = len(cat)
+        g = torch.Generator().manual_seed(42)
+        perm = torch.randperm(n, generator=g)
+        el = cat.el
+        code = cat.band * 1 + cat.status * 4 + cat.size * 16 + cat.tracked.to(torch.int64) * 64
+        arr = torch.stack([el.a, el.e, el.i, el.raan, el.argp, torch.remainder(el.M0, 2 * math.pi),
+                           code.to(torch.float64), torch.arange(n, dtype=torch.float64)], -1)[perm]
+        arr.to(torch.float32).numpy().tofile(path)
+        ids = cat.df["satellite_id"].values
+        meta = dict(count=n, stride=8, fields=["a_km", "e", "i_rad", "raan_rad", "argp_rad", "M0_rad", "code", "index"],
+                    code_bits=dict(band="code % 4", status="(code >> 2) % 4", size="(code >> 4) % 4",
+                                   tracked="(code >> 6) % 2"),
+                    bands=BANDS, statuses=STATUSES, sizes=SIZES, epoch="2199-01-01T00:00:00Z", earth_radius_km=RE,
+                    id_prefix="SAT-", id_digits=len(ids[0]) - 4)
+        meta_path.write_text(json.dumps(meta, indent=1))
+        return path
