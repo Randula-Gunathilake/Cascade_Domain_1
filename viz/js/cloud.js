@@ -20,7 +20,7 @@ const vert = /* glsl */ `
   attribute float aArgp; attribute float aM0; attribute float aCode; attribute float aRisk;
   uniform float uTime; uniform float uExag; uniform float uPointSize; uniform float uPixelRatio;
   uniform int uColorMode; uniform float uBandMask; uniform float uStatusMask; uniform float uSizeMask;
-  uniform int uTrackedMode; uniform float uJ2;
+  uniform int uTrackedMode; uniform float uJ2; uniform float uFocus;
   uniform vec3 uStatusCol[3]; uniform vec3 uBandCol[4]; uniform vec3 uSizeCol[3]; uniform vec3 uTrackCol[2];
   varying vec3 vColor; varying float vAlpha;
   const float MUc = ${MU.toFixed(4)}; const float REc = ${RE.toFixed(3)}; const float J2c = ${J2};
@@ -67,7 +67,8 @@ const vert = /* glsl */ `
     #include <logdepthbuf_vertex>
     float base = size > 1.5 ? 2.0 : (size > 0.5 ? 1.5 : 1.0);
     if (status < 0.5) base *= 1.25;
-    gl_PointSize = clamp(uPointSize * base * uPixelRatio * (40.0 / -mv.z), 1.0, 10.0);
+    if (uFocus > 0.5) base *= 0.7;
+    gl_PointSize = clamp(uPointSize * base * uPixelRatio * (40.0 / -mv.z), 1.0, 7.0);
 
     vAlpha = 0.9;
     if (uColorMode == 0) vColor = status < 0.5 ? uStatusCol[0] : (status < 1.5 ? uStatusCol[1] : uStatusCol[2]);
@@ -77,6 +78,8 @@ const vert = /* glsl */ `
       if (aRisk < 0.0) { vColor = vec3(0.32, 0.36, 0.42); vAlpha = 0.25; }
       else vColor = riskCol(aRisk);
     } else vColor = tracked > 0.5 ? uTrackCol[1] : uTrackCol[0];
+    // focus mode: everything except the selected satellite fades into the background
+    if (uFocus > 0.5) { vColor = mix(vColor, vec3(0.42, 0.47, 0.55), 0.7); vAlpha *= 0.16; }
   }`;
 
 const frag = /* glsl */ `
@@ -120,7 +123,7 @@ export class ObjectCloud {
     this.uniforms = {
       uTime: { value: 0 }, uExag: { value: 3 }, uPointSize: { value: 1 }, uPixelRatio: { value: Math.min(devicePixelRatio, 2) },
       uColorMode: { value: 0 }, uBandMask: { value: 15 }, uStatusMask: { value: 7 }, uSizeMask: { value: 7 },
-      uTrackedMode: { value: 0 }, uJ2: { value: 1 },
+      uTrackedMode: { value: 0 }, uJ2: { value: 1 }, uFocus: { value: 0 },
       uStatusCol: { value: PALETTE.status.map(col) }, uBandCol: { value: PALETTE.band.map(col) },
       uSizeCol: { value: PALETTE.size.map(col) }, uTrackCol: { value: PALETTE.tracking.map(col) },
     };
@@ -131,7 +134,7 @@ export class ObjectCloud {
     this.points = new THREE.Points(g, m);
     this.points.frustumCulled = false;
     this.geometry = g;
-    this.setFraction(0.5);
+    this.setFraction(0.2);
   }
 
   setFraction(fr) {

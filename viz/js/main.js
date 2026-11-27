@@ -10,6 +10,10 @@ import { ParamPanel, $, $$, fmtNum } from "./ui.js";
 import { renderOverview, renderObject, renderRisk, renderFuture, renderADR, renderEncounter, renderEncounterResult, renderLaunch } from "./tabs.js";
 import { EncounterLab } from "./lab.js";
 import { LaunchView, SideView } from "./launchview.js";
+import { CloseUp } from "./closeup.js";
+import { Line2 } from "three/addons/lines/Line2.js";
+import { LineMaterial } from "three/addons/lines/LineMaterial.js";
+import { LineGeometry } from "three/addons/lines/LineGeometry.js";
 
 // ------------------------------------------------------------------ renderer & scene
 const root = $("#three-root");
@@ -67,7 +71,12 @@ const app = {
            enc: { size: "medium", lead_h: 24, miss_m: 120, angle_deg: 85, result: null } },
   panel: null,
   simT: 0, playing: true, speed: 60, exag: 3, umag: 40, follow: false, useJ2: true,
+  // what the main 3-D view shows (layer bar at the top of the globe)
+  layers: { objects: true, focus: true, orbit: true, uncert: true, conj: true, shells: true, labels: true },
+  uncSnap: -1,          // which uncertainty snapshot to draw (-1 = end of the prediction horizon)
 };
+const closeUp = new CloseUp();
+app.closeUp = closeUp;
 window.junkjam = app;   // handy for debugging in the console
 
 let cloud = null;
@@ -113,11 +122,28 @@ function buildShells() {
     l.position.set(Math.cos(ang) * sc(alt), y, Math.sin(ang) * sc(alt));
     shells.add(l);
   };
-  addLabel("LEO 160–2,000 km", 2000, 0.9, 1.2);
-  addLabel("MEO · navigation 20,200 km", 20200, 0.6);
-  addLabel("GEO 35,786 km", 35786, 0.25);
-  addLabel("GRAVEYARD 36,000–37,000 km", 37000, -0.25, 1.5);
-  shells.visible = $("#show-shells").checked;
+  addLabel("LEO", 2000, 0.9, 1.2);
+  addLabel("MEO", 20200, 0.6);
+  addLabel("GEO", 35786, 0.25);
+  addLabel("Graveyard", 37000, -0.25, 1.5);
+  applyLayers();
+}
+
+// ------------------------------------------------------------------ layers (what the globe shows)
+let lineMats = [];
+function applyLayers() {
+  const L = app.layers;
+  const hasSel = app.state.selected !== null;
+  if (cloud) {
+    cloud.points.visible = L.objects;
+    cloud.uniforms.uFocus.value = L.focus && hasSel ? 1 : 0;
+  }
+  setVis([shells], L.shells);
+  setVis([uncGroup], L.uncert);
+  setVis([conjGroup], L.conj);
+  if (orbitLine) orbitLine.visible = L.orbit;
+  if (!lab.active && !launchView.active) labelRenderer.domElement.style.display = L.labels ? "" : "none";
+  $$("#layerbar .layer").forEach((b) => b.classList.toggle("on", !!L[b.dataset.layer]));
 }
 
 // ------------------------------------------------------------------ legend & filters
@@ -159,8 +185,16 @@ function wireViewControls() {
   $("#exag").oninput = (e) => { app.exag = +e.target.value; cloud.uniforms.uExag.value = app.exag; $("#exag-v").textContent = app.exag + "×"; buildShells(); rebuildSelection3D(); launchView.rebuild(app.exag); };
   $("#psize").oninput = (e) => { cloud.uniforms.uPointSize.value = +e.target.value; };
   $("#umag").oninput = (e) => { app.umag = +e.target.value; $("#umag-v").textContent = app.umag + "×"; rebuildSelection3D(); };
-  $("#show-shells").onchange = (e) => { shells.visible = e.target.checked; };
-  $("#show-labels").onchange = (e) => { labelRenderer.domElement.style.display = e.target.checked ? "" : "none"; };
+  $$("#layerbar .layer").forEach((b) => (b.onclick = () => { app.layers[b.dataset.layer] = !app.layers[b.dataset.layer]; applyLayers(); }));
+  $("#btn-clean").onclick = () => {
+    const clean = !app.cleanView;
+    app.cleanView = clean;
+    Object.assign(app.layers, clean
+      ? { objects: true, focus: true, orbit: true, uncert: false, conj: false, shells: false, labels: true }
+      : { objects: true, focus: true, orbit: true, uncert: true, conj: true, shells: true, labels: true });
+    $("#btn-clean").textContent = clean ? "↺ Details" : "✨ Clean";
+    applyLayers();
+  };
   $("#show-j2").onchange = (e) => { app.useJ2 = e.target.checked; cloud.uniforms.uJ2.value = app.useJ2 ? 1 : 0; rebuildSelection3D(); };
   $("#btn-play").onclick = () => { app.playing = !app.playing; $("#btn-play").textContent = app.playing ? "❚❚" : "▶"; };
   $("#btn-epoch").onclick = () => { app.simT = 0; };
@@ -285,8 +319,14 @@ function selectedScenePos(t = app.simT) {
   return toScene(positionAt(el, t, app.useJ2), app.exag);
 }
 
+// remove a group's children including the DOM elements of nested CSS2D labels
+function clearGroup(g) {
+  g.traverse((o) => { if (o.isCSS2DObject && o.element) o.element.remove(); });
+  g.clear();
+}
+
 function buildSelectionModel(opts = {}) {
-  selGroup.clear();
+  clearGroup(selGroup);
   orbitLine = null; tug = null;
   const el = selectedElements();
   if (!el) return;
@@ -296,12 +336,19 @@ function buildSelectionModel(opts = {}) {
   const shielded = isShielded(app.state.selected);
   selModel = mass > 50000 ? makeStation() : d.status === 2 ? makeDebris(app.state.selected % 97) : makeSatellite({ dead: d.status === 1, shielded });
   selGroup.add(selModel);
-  const sprite = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTexture(), color: 0x7dd3fc, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending }));
+  const sprite = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTexture(), color: 0x7dd3fc, transparent: true, opacity: 0.3, depthWrite: false, blending: THREE.AdditiveBlending }));
   highlight = sprite;
   selGroup.add(sprite);
-  const nameTag = label(`${info?.id || "SAT-" + String(app.state.selected + 1).padStart(6, "0")}`, "label3d");
-  nameTag.position.set(0, 0.75, 0);
+  // callout above the selected object: ID, status, altitude
+  const div = document.createElement("div");
+  div.className = "label3d sel";
+  const id = info?.id || "SAT-" + String(app.state.selected + 1).padStart(6, "0");
+  const st = ["active", "dead", "debris"][d.status];
+  const alt = info ? ` · ${Math.round(info.elements.alt_km).toLocaleString()} km` : "";
+  div.innerHTML = `<b>${id}</b> · ${st}${shielded ? " · 🛡 shielded" : ""}${alt}`;
+  const nameTag = new CSS2DObject(div);
   selModel.add(nameTag);
+  $("#pick-hint")?.classList.add("hidden");
   if (opts.tug || d.status === 1) {
     tug = makeTug();
     tug.userData.t0 = performance.now();
@@ -311,6 +358,11 @@ function buildSelectionModel(opts = {}) {
     tl.position.set(0, 1.2, 0);
   }
   lastTrackT = -1e9;
+  applyLayers();
+  // labelled close-up in the Object tab
+  const kind = mass > 50000 ? "station" : ["active", "dead", "debris"][d.status];
+  closeUp.set(kind, { shielded, caption: kind === "active" ? (shielded ? "Active satellite · shield kit fitted" : "Active satellite")
+    : kind === "dead" ? "Dead satellite · removal candidate" : kind === "station" ? "Dead station-class object" : "Debris fragment" });
 }
 
 let _glow = null;
@@ -335,7 +387,15 @@ function updateOrbitLine() {
   const d = cloud.decode(el.code);
   const color = PALETTE.status[d.status];
   if (orbitLine) { orbitLine.geometry.dispose(); selGroup.remove(orbitLine); }
-  orbitLine = new THREE.Line(new THREE.BufferGeometry().setFromPoints(pts), new THREE.LineBasicMaterial({ color, transparent: true, opacity: 0.8 }));
+  // thick (screen-space) line so the selected orbit stands out from the background
+  const geo = new LineGeometry();
+  geo.setPositions(pts.flatMap((p) => [p.x, p.y, p.z]));
+  const mat = new LineMaterial({ color, linewidth: 2.6, transparent: true, opacity: 0.95 });
+  mat.resolution.set(root.clientWidth, root.clientHeight);
+  lineMats = [mat];
+  orbitLine = new Line2(geo, mat);
+  orbitLine.computeLineDistances();
+  orbitLine.visible = app.layers.orbit;
   selGroup.add(orbitLine);
 }
 
@@ -343,14 +403,16 @@ let shieldedSet = null;
 function isShielded(idx) { return shieldedSet ? shieldedSet.has(idx) : false; }
 
 function rebuildSelection3D() {
-  uncGroup.clear();
-  conjGroup.clear();
+  clearGroup(uncGroup);
+  clearGroup(conjGroup);
   lastTrackT = -1e9;
   const info = app.state.object;
   if (!info || info.index !== app.state.selected) return;
-  // ---- Monte-Carlo uncertainty clouds at each snapshot time
-  const snaps = info.uncertainty.snapshots;
-  const cols = [0x22d3ee, 0x60a5fa, 0xa78bfa, 0xf472b6, 0xfb7185];
+  // ---- Monte-Carlo uncertainty cloud at ONE snapshot time (picked in the Object tab)
+  const all = info.uncertainty.snapshots;
+  const pick = app.uncSnap < 0 || app.uncSnap >= all.length ? all.length - 1 : app.uncSnap;
+  const snaps = [all[pick]];
+  const cols = [0x22d3ee];
   snaps.forEach((s, k) => {
     const c = toScene(s.nominal, app.exag);
     const p = s.particles, n = p.length / 3;
@@ -373,12 +435,12 @@ function rebuildSelection3D() {
     ell.matrixAutoUpdate = false;
     ell.matrix.copy(T.multiply(m).multiply(S));
     uncGroup.add(ell);
-    const l = label(`+${s.t_h.toFixed(0)} h · σ along-track ${(s.sigma_rtn_km[1] * 1000).toFixed(0)} m`, "label3d small");
+    const l = label(`where it could be in ${s.t_h.toFixed(0)} h (±${(s.sigma_rtn_km[1] * 3000).toFixed(0)} m, shown ×${app.umag})`, "label3d small");
     l.position.copy(c);
     uncGroup.add(l);
   });
-  // ---- conjunction markers at TCA
-  const conj = (info.screening?.conjunctions || []).slice(0, 25);
+  // ---- conjunction markers at TCA: only the 5 most dangerous
+  const conj = (info.screening?.conjunctions || []).slice(0, 5);
   const colors = { MONITOR: 0x4ade80, REFINE: 0xfacc15, MANEUVER: 0xfb923c, SHIELD_ATTITUDE: 0xf87171, BLIND: 0xc084fc, NUDGE: 0x38bdf8 };
   conj.forEach((c, k) => {
     const pt = toScene(c.pos_target, app.exag);
@@ -390,13 +452,23 @@ function rebuildSelection3D() {
     dot.position.copy(po);
     dot.userData.screen = 5;
     conjGroup.add(dot);
-    if (k < 3) {
-      const l = label(`TCA +${c.tca_h.toFixed(1)} h · ${c.miss_km < 1 ? (c.miss_km * 1000).toFixed(0) + " m" : c.miss_km.toFixed(1) + " km"} · Pc ${c.pc.toExponential(0)}`, "label3d conj");
+    if (k < 1) {
+      const l = label(`⚠ closest call: +${c.tca_h.toFixed(1)} h · ${c.miss_km < 1 ? (c.miss_km * 1000).toFixed(0) + " m" : c.miss_km.toFixed(1) + " km"} · ${c.action.replace("_", " ").toLowerCase()}`, "label3d conj");
       l.position.copy(po);
       conjGroup.add(l);
     }
   });
+  applyLayers();
 }
+
+app.setUncSnap = (k) => { app.uncSnap = k; rebuildSelection3D(); };
+
+/** Annual probability of being destroyed for an active satellite (from the fleet-risk colouring), or null. */
+app.riskOf = (idx) => {
+  if (!cloud) return null;
+  const r = cloud.riskAttr.array[cloud.pointOf[idx]];
+  return r < 0 ? null : 10 ** (r * 6 - 7);
+};
 
 app.select = async (ident, opts = {}) => {
   if (!cloud) return;
@@ -413,10 +485,12 @@ app.select = async (ident, opts = {}) => {
   app.state.objectError = "";
   app.state.objectLoading = "SAT-" + String(idx + 1).padStart(6, "0");
   buildSelectionModel(opts);
-  uncGroup.clear(); conjGroup.clear();
+  clearGroup(uncGroup); clearGroup(conjGroup);
   app.showTab(opts.tug ? "adr" : "object");
   renderObject(app);
   flyTo(selectedScenePos(), opts.tug ? 0.9 : 2.5);
+  app.follow = true;                       // keep the selected satellite in frame while the clock runs
+  $("#btn-focus").classList.add("on");
   try {
     const info = await api.object(idx, app.panel.applied);
     if (app.state.selected !== idx) return;
@@ -480,6 +554,7 @@ app.enterLab = (res) => {
   $("#view-controls").classList.add("hidden");
   $("#legend").classList.add("hidden");
   $("#pick-hint").classList.add("hidden");
+  document.body.classList.add("lab-mode");
   labelRenderer.domElement.style.display = "none";
   labLabelRenderer.domElement.style.display = "";
 };
@@ -491,8 +566,8 @@ function exitLab() {
   $("#lab-banner").classList.add("hidden");
   $("#view-controls").classList.remove("hidden");
   $("#legend").classList.remove("hidden");
-  $("#pick-hint").classList.remove("hidden");
-  labelRenderer.domElement.style.display = $("#show-labels").checked ? "" : "none";
+  document.body.classList.remove("lab-mode");
+  labelRenderer.domElement.style.display = app.layers.labels ? "" : "none";
   labLabelRenderer.domElement.style.display = "none";
 }
 
@@ -549,6 +624,7 @@ function resize() {
   camera.aspect = w / h; camera.updateProjectionMatrix();
   lab.camera.aspect = w / h; lab.camera.updateProjectionMatrix();
   sideView.resize();
+  lineMats.forEach((m) => m.resolution.set(w, h));
 }
 window.addEventListener("resize", resize);
 
@@ -587,10 +663,20 @@ function frame(now) {
       controls.target.copy(p);
     }
     selModel.position.copy(p);
-    selModel.lookAt(0, 0, 0);
-    screenScale(selModel, camera, 84, H);
+    // attitude: antenna (-y) to Earth, shield (+z) along the direction of flight
+    const up = p.clone().normalize();
+    const fwd = selectedScenePos(app.simT + 2).sub(p);
+    fwd.addScaledVector(up, -fwd.dot(up));
+    if (fwd.lengthSq() > 1e-16) {
+      fwd.normalize();
+      const side = new THREE.Vector3().crossVectors(up, fwd);
+      selModel.quaternion.setFromRotationMatrix(new THREE.Matrix4().makeBasis(side, up, fwd));
+    }
+    const body = selModel.userData.body;
+    if (body && selModel.userData.kind === "dead") { body.rotation.x += 0.004; body.rotation.z += 0.003; }   // tumbling
+    screenScale(selModel, camera, 110, H);
     highlight.position.copy(p);
-    screenScale(highlight, camera, 70, H);
+    screenScale(highlight, camera, 170, H);
     updateOrbitLine();
     if (tug) {
       const k = Math.min(1, (now - tug.userData.t0) / 6000);
@@ -604,6 +690,7 @@ function frame(now) {
     }
   }
   conjGroup.children.forEach((o) => { if (o.userData.screen) screenScale(o, camera, o.userData.screen, H); });
+  if ($("#tab-object").classList.contains("active")) closeUp.render(dt);
   if (lst) {
     if (app.launchFollow && !flight) {
       // keep the vehicle centred; zoom out as it climbs

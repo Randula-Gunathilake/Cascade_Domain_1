@@ -57,6 +57,9 @@ results/                        generated report and figures
 - **Click a dot** to analyse it with PyTorch: orbit, angles, uncertainty growth, Monte-Carlo cloud
   (magnified with "Uncertainty ×"), and every close approach in the horizon with Pc and action.
   Click a conjunction to jump the clock to its closest approach.
+- **Layer bar** (top-left of the globe): switch objects, focus, orbit, uncertainty, approaches, bands and labels
+  on or off. **Focus** fades everything except the selected satellite; **✨ Clean** shows only Earth, the
+  satellite and its orbit. The Object tab opens with a labelled 3-D close-up of the satellite and what each part does.
 - **Left panel:** all simulation parameters. Each one lists the results it changes; changed results
   get a yellow dot until you press **Recompute**. **Baseline** switches all solution levers off.
 - **Right panel:** Overview · Object · Risk · Future (cascade) · Encounter lab · Removal (ADR targets) · 🚀 Launch.

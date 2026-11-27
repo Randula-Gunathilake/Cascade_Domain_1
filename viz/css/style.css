@@ -95,8 +95,20 @@ body.no-left #left, body.no-right #right { display: none; }
 
 /* ---------------- overlays on the 3D view ---------------- */
 .overlay { position: absolute; z-index: 5; }
+#layerbar {
+  top: 10px; left: 10px; display: flex; gap: 3px; align-items: center; flex-wrap: nowrap; overflow-x: auto;
+  padding: 4px 5px; border-radius: 12px; background: rgba(8, 12, 22, 0.85); border: 1px solid var(--line); max-width: calc(100% - 165px);
+  scrollbar-width: none;
+}
+#layerbar #btn-clean { white-space: nowrap; }
+#layerbar .layer { font-size: 10.5px; padding: 3px 7px; border-radius: 999px; background: transparent; color: var(--muted); border-color: var(--line-strong); white-space: nowrap; }
+#layerbar .layer.on { background: rgba(56, 189, 248, 0.16); border-color: var(--accent); color: var(--text); }
+#legend { top: 52px !important; }
+#view-controls.collapsed { width: auto; top: 10px; }
+.label3d.sel { font-family: var(--font); font-size: 11.5px; padding: 3px 8px; border-color: rgba(125, 211, 252, 0.8); background: rgba(5, 12, 25, 0.85); color: #e0f2fe; transform: translateY(-34px); }
+.label3d.sel b { color: #fff; }
 #view-controls {
-  top: 10px; right: 10px; width: 250px; padding: 10px; border-radius: var(--radius);
+  top: 56px; right: 10px; width: 250px; padding: 10px; border-radius: var(--radius);
   background: rgba(8, 12, 22, 0.82); border: 1px solid var(--line); backdrop-filter: blur(6px);
 }
 .vc-row { display: flex; align-items: center; gap: 8px; margin: 5px 0; }
@@ -217,6 +229,25 @@ ul.tight li { margin: 3px 0; line-height: 1.4; }
   #scrub { width: 100px; }
 }
 
+/* ---------------- object close-up ---------------- */
+.card.hero { padding: 0; overflow: hidden; background: radial-gradient(ellipse at 50% 35%, #12233f 0%, #0b1220 70%); }
+.closeup { position: relative; height: 230px; }
+.closeup canvas { position: absolute; inset: 0; width: 100% !important; height: 100% !important; }
+.closeup-lines { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+.closeup-lines polyline { fill: none; stroke: rgba(125, 211, 252, 0.7); stroke-width: 1; }
+.closeup-lines circle { fill: #7dd3fc; }
+.closeup-labels { position: absolute; inset: 0; pointer-events: none; }
+.closeup-label { position: absolute; font-size: 10.5px; padding: 2px 6px; border-radius: 5px; background: rgba(5, 10, 20, 0.85);
+  border: 1px solid rgba(125, 211, 252, 0.45); color: #e0f2fe; white-space: nowrap; max-width: 46%; overflow: hidden; text-overflow: ellipsis; }
+.closeup-label.left { left: 6px; }
+.closeup-label.right { right: 6px; }
+.closeup-caption { position: absolute; left: 0; right: 0; top: 4px; text-align: center; font-size: 11px; font-weight: 600; color: #bae6fd; }
+.hero-text { margin: 0; padding: 10px 12px 4px; line-height: 1.5; font-size: 12.5px; }
+.hero-stats { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; padding: 6px 12px 12px; }
+.hero-stats > div { display: flex; flex-direction: column; gap: 2px; }
+.hero-stats .k { color: var(--muted); font-size: 10.5px; }
+.hero-stats .v { font-weight: 600; font-variant-numeric: tabular-nums; }
+
 /* ---------------- launch view ---------------- */
 #launch-bar { top: 10px; left: 50%; transform: translateX(-50%); display: flex; gap: 8px; align-items: center; white-space: nowrap;
   padding: 5px 10px; border-radius: 10px; background: rgba(8, 12, 22, 0.9); border: 1px solid #fbbf24; font-size: 11.5px; }
@@ -225,7 +256,8 @@ ul.tight li { margin: 3px 0; line-height: 1.4; }
 #sideview-wrap { left: 0; right: 0; bottom: 0; height: 40%; border-top: 1px solid rgba(251, 191, 36, 0.5); background: #03060d; }
 #sideview { width: 100%; height: 100%; display: block; cursor: col-resize; }
 body.launch-mode #three-root, body.launch-mode #labels-root { bottom: 40%; }
-body.launch-mode #timebar, body.launch-mode #pick-hint, body.launch-mode #view-controls { display: none; }
+body.launch-mode #timebar, body.launch-mode #pick-hint, body.launch-mode #view-controls, body.launch-mode #layerbar { display: none; }
+body.lab-mode #layerbar { display: none; }
 .surv { font-size: 30px; font-weight: 700; font-variant-numeric: tabular-nums; }
 .bar-surv { height: 8px; border-radius: 4px; background: #1f2937; overflow: hidden; margin-top: 4px; }
 .bar-surv > div { height: 100%; background: linear-gradient(90deg, #2dd4bf, #22c55e); }

@@ -6,58 +6,119 @@ const std = (color, extra = {}) => new THREE.MeshStandardMaterial({ color, rough
 
 function panelTexture(dead = false) {
   const c = document.createElement("canvas");
-  c.width = 128; c.height = 64;
+  c.width = 256; c.height = 128;
   const g = c.getContext("2d");
-  g.fillStyle = dead ? "#2a2f3a" : "#0b2a5b";
-  g.fillRect(0, 0, 128, 64);
-  g.strokeStyle = dead ? "#3b4252" : "#3b82f6";
-  g.lineWidth = 1;
-  for (let x = 0; x <= 128; x += 16) { g.beginPath(); g.moveTo(x, 0); g.lineTo(x, 64); g.stroke(); }
-  for (let y = 0; y <= 64; y += 16) { g.beginPath(); g.moveTo(0, y); g.lineTo(128, y); g.stroke(); }
+  const grd = g.createLinearGradient(0, 0, 256, 128);
+  grd.addColorStop(0, dead ? "#262b35" : "#123a7a");
+  grd.addColorStop(1, dead ? "#1b1f27" : "#0a2556");
+  g.fillStyle = grd;
+  g.fillRect(0, 0, 256, 128);
+  g.strokeStyle = dead ? "#3b4252" : "#7fb2ff";
+  g.lineWidth = 1.2;
+  for (let x = 0; x <= 256; x += 21.33) { g.beginPath(); g.moveTo(x, 0); g.lineTo(x, 128); g.stroke(); }
+  for (let y = 0; y <= 128; y += 21.33) { g.beginPath(); g.moveTo(0, y); g.lineTo(256, y); g.stroke(); }
+  g.strokeStyle = dead ? "#4b5563" : "#cbd5e1"; g.lineWidth = 4; g.strokeRect(2, 2, 252, 124);
+  if (dead) { g.strokeStyle = "#111"; g.lineWidth = 3; g.beginPath(); g.moveTo(40, 0); g.lineTo(120, 128); g.moveTo(150, 0); g.lineTo(200, 90); g.stroke(); }
   const t = new THREE.CanvasTexture(c);
   t.colorSpace = THREE.SRGBColorSpace;
   return t;
 }
 
-/** Active (or dead) satellite ~ 1 unit wide. */
+function foilTexture(dead = false) {
+  const c = document.createElement("canvas");
+  c.width = c.height = 128;
+  const g = c.getContext("2d");
+  g.fillStyle = dead ? "#5b4a2e" : "#d9a521"; g.fillRect(0, 0, 128, 128);
+  // crinkled multi-layer insulation
+  for (let i = 0; i < 90; i++) {
+    g.strokeStyle = `rgba(${dead ? "40,30,15" : "255,236,170"},${0.15 + Math.random() * 0.35})`;
+    g.lineWidth = 1 + Math.random() * 2;
+    g.beginPath(); const x = Math.random() * 128, y = Math.random() * 128;
+    g.moveTo(x, y); g.lineTo(x + (Math.random() - 0.5) * 50, y + (Math.random() - 0.5) * 50); g.stroke();
+  }
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace;
+  return t;
+}
+
+/**
+ * Active (or dead) satellite ~1.9 units wide. Named parts (bus, array, antenna, thruster,
+ * dock, shield) are used by the labelled close-up in the Object tab.
+ * Orientation: -y faces Earth (antenna), +z is the direction of flight (shield), -z aft (thrusters, dock).
+ */
 export function makeSatellite({ dead = false, shielded = false } = {}) {
   const g = new THREE.Group();
-  const foil = std(dead ? 0x6b5a3a : 0xd4a017, { metalness: 0.85, roughness: 0.35 });
-  const bus = new THREE.Mesh(new THREE.BoxGeometry(0.34, 0.3, 0.3), foil);
-  g.add(bus);
-  const panelMat = new THREE.MeshStandardMaterial({ map: panelTexture(dead), metalness: 0.3, roughness: 0.5, side: THREE.DoubleSide });
-  const armMat = std(0x9ca3af);
+  const body = new THREE.Group();
+  g.add(body);
+  const foil = new THREE.MeshStandardMaterial({ map: foilTexture(dead), metalness: 0.75, roughness: 0.35,
+    emissive: dead ? 0x000000 : 0x3a2600, emissiveIntensity: 0.6 });
+  const bus = new THREE.Mesh(new THREE.BoxGeometry(0.36, 0.34, 0.34), foil);
+  bus.name = "bus";
+  bus.add(new THREE.LineSegments(new THREE.EdgesGeometry(bus.geometry), new THREE.LineBasicMaterial({ color: dead ? 0x2b2316 : 0x7a5a12 })));
+  body.add(bus);
+  const panelMat = new THREE.MeshStandardMaterial({ map: panelTexture(dead), metalness: 0.35, roughness: 0.45, side: THREE.DoubleSide,
+    emissive: dead ? 0x000000 : 0x0b2a66, emissiveIntensity: 0.55 });
+  const armMat = std(0xcbd5e1, { metalness: 0.7 });
   for (const s of [-1, 1]) {
-    const arm = new THREE.Mesh(new THREE.CylinderGeometry(0.012, 0.012, 0.18), armMat);
+    const arm = new THREE.Mesh(new THREE.CylinderGeometry(0.014, 0.014, 0.2), armMat);
     arm.rotation.z = Math.PI / 2;
-    arm.position.x = s * 0.26;
-    g.add(arm);
-    const panel = new THREE.Mesh(new THREE.BoxGeometry(0.62, 0.01, 0.26), panelMat);
-    panel.position.x = s * 0.66;
-    if (dead && s > 0) { panel.rotation.z = 0.7; panel.position.y = 0.12; }   // broken wing
-    g.add(panel);
+    arm.position.x = s * 0.28;
+    body.add(arm);
+    const panel = new THREE.Mesh(new THREE.BoxGeometry(0.68, 0.012, 0.3), panelMat);
+    panel.position.x = s * 0.72;
+    if (s < 0) panel.name = "array";
+    if (dead && s > 0) { panel.rotation.z = 0.8; panel.position.set(0.62, 0.2, 0); }   // broken wing
+    body.add(panel);
   }
-  const dish = new THREE.Mesh(new THREE.SphereGeometry(0.12, 20, 10, 0, Math.PI * 2, 0, Math.PI / 2.6),
-    std(0xe5e7eb, { side: THREE.DoubleSide, metalness: 0.2 }));
+  const dish = new THREE.Mesh(new THREE.SphereGeometry(0.14, 24, 10, 0, Math.PI * 2, 0, Math.PI / 2.6),
+    std(0xf8fafc, { side: THREE.DoubleSide, metalness: 0.15, roughness: 0.6 }));
   dish.rotation.x = Math.PI;
-  dish.position.y = -0.2;
-  g.add(dish);
-  const ant = new THREE.Mesh(new THREE.CylinderGeometry(0.006, 0.006, 0.16), armMat);
-  ant.position.y = 0.23;
-  g.add(ant);
-  if (shielded) g.add(makeShieldPanel());
+  dish.position.y = -0.24;
+  dish.name = "antenna";
+  body.add(dish);
+  const feed = new THREE.Mesh(new THREE.CylinderGeometry(0.008, 0.008, 0.12), armMat);
+  feed.position.y = -0.3;
+  body.add(feed);
+  const tracker = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.03, 0.07, 12), std(0x334155));
+  tracker.position.set(0.09, 0.2, 0.06);
+  body.add(tracker);
+  // thrusters on the aft face
+  const nozMat = std(0x64748b, { metalness: 0.8, side: THREE.DoubleSide });
+  for (const [x, y] of [[-0.12, -0.11], [0.12, -0.11], [-0.12, 0.11], [0.12, 0.11]]) {
+    const n = new THREE.Mesh(new THREE.ConeGeometry(0.028, 0.06, 12, 1, true), nozMat);
+    n.rotation.x = Math.PI / 2;
+    n.position.set(x, y, -0.2);
+    if (x < 0 && y < 0) n.name = "thruster";
+    body.add(n);
+  }
+  // docking / grapple ring (lets a servicer or removal tug capture it)
+  const dock = new THREE.Mesh(new THREE.TorusGeometry(0.06, 0.012, 8, 24), std(0xe2e8f0, { metalness: 0.8 }));
+  dock.position.z = -0.175;
+  dock.name = "dock";
+  body.add(dock);
+  if (shielded) body.add(makeShieldPanel());
   g.userData.kind = dead ? "dead" : "active";
+  g.userData.body = body;
   return g;
 }
 
-/** Add-on stuffed-Whipple shield panel (the in-orbit upgrade kit). */
+/** Add-on stuffed-Whipple shield panel (the in-orbit upgrade kit), on the ram (+z) face. */
 export function makeShieldPanel() {
   const grp = new THREE.Group();
-  const bumper = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.36, 0.012),
-    new THREE.MeshStandardMaterial({ color: 0x7dd3fc, transparent: true, opacity: 0.45, metalness: 0.6, roughness: 0.2 }));
-  bumper.position.z = 0.26;
-  const blanket = new THREE.Mesh(new THREE.BoxGeometry(0.38, 0.32, 0.02), std(0xf1f5f9, { metalness: 0.1, roughness: 0.9 }));
-  blanket.position.z = 0.2;
+  grp.name = "shield";
+  const bumper = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.4, 0.012),
+    new THREE.MeshStandardMaterial({ color: 0x7dd3fc, transparent: true, opacity: 0.55, metalness: 0.6, roughness: 0.2,
+      emissive: 0x0e7490, emissiveIntensity: 0.5 }));
+  bumper.position.z = 0.29;
+  bumper.add(new THREE.LineSegments(new THREE.EdgesGeometry(bumper.geometry), new THREE.LineBasicMaterial({ color: 0x67e8f9 })));
+  const blanket = new THREE.Mesh(new THREE.BoxGeometry(0.4, 0.34, 0.025), std(0xf1f5f9, { metalness: 0.1, roughness: 0.9 }));
+  blanket.position.z = 0.22;
+  for (const [x, y] of [[-0.19, -0.16], [0.19, -0.16], [-0.19, 0.16], [0.19, 0.16]]) {
+    const post = new THREE.Mesh(new THREE.CylinderGeometry(0.006, 0.006, 0.12), std(0xcbd5e1));
+    post.rotation.x = Math.PI / 2;
+    post.position.set(x, y, 0.23);
+    grp.add(post);
+  }
   grp.add(bumper, blanket);
   grp.userData.kind = "shield";
   return grp;
@@ -83,18 +144,21 @@ export function makeDebris(seed = 1, color = 0x9ca3af) {
 export function makeStation() {
   const g = new THREE.Group();
   const truss = new THREE.Mesh(new THREE.BoxGeometry(2.2, 0.06, 0.06), std(0x9ca3af));
+  truss.name = "truss";
   g.add(truss);
   const mod = std(0xd1d5db, { metalness: 0.4 });
   for (let k = -1; k <= 1; k++) {
     const m = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.11, 0.55, 16), mod);
     m.rotation.x = Math.PI / 2;
     m.position.set(k * 0.25, 0, 0);
+    if (k === 0) m.name = "module";
     g.add(m);
   }
   const pm = new THREE.MeshStandardMaterial({ map: panelTexture(true), side: THREE.DoubleSide, metalness: 0.3 });
   for (const x of [-1, -0.75, 0.75, 1]) for (const z of [-1, 1]) {
     const p = new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.01, 0.7), pm);
     p.position.set(x, 0, z * 0.42);
+    if (x === -1 && z === 1) p.name = "array";
     g.add(p);
   }
   g.userData.kind = "station";

@@ -60,8 +60,19 @@
       <div id="three-root"></div>
       <div id="labels-root"></div>
 
-      <div id="view-controls" class="overlay">
-        <div class="vc-head" id="vc-toggle"><span>View &amp; filters (client-side)</span><span class="muted" id="vc-arrow">▾ hide</span></div>
+      <div id="layerbar" class="overlay">
+        <button class="layer on" data-layer="objects" title="All catalogue objects (debris & satellites)">● Objects</button>
+        <button class="layer on" data-layer="focus" title="Fade everything except the selected satellite">◎ Focus</button>
+        <button class="layer on" data-layer="orbit" title="Orbit of the selected satellite">◯ Orbit</button>
+        <button class="layer on" data-layer="uncert" title="Monte-Carlo cloud: where it could be">☁ Uncertainty</button>
+        <button class="layer on" data-layer="conj" title="Top 5 close approaches">⚠ Approaches</button>
+        <button class="layer on" data-layer="shells" title="LEO / MEO / GEO / graveyard rings">◌ Bands</button>
+        <button class="layer on" data-layer="labels" title="Text labels in 3-D">Aa Labels</button>
+        <button id="btn-clean" class="ghost small" title="Only Earth, the selected satellite and its orbit">✨ Clean</button>
+      </div>
+
+      <div id="view-controls" class="overlay collapsed">
+        <div class="vc-head" id="vc-toggle"><span>Filters &amp; colours</span><span class="muted" id="vc-arrow">▸ show</span></div>
         <div class="vc-row">
           <label>Colour</label>
           <select id="color-mode">
@@ -83,14 +94,12 @@
             <option value="2">Untracked only</option>
           </select>
         </div>
-        <div class="vc-row"><label>Objects shown</label><input id="density" type="range" min="0.02" max="1" step="0.01" value="0.5" /><span id="density-v" class="mono">50%</span></div>
+        <div class="vc-row"><label>Objects shown</label><input id="density" type="range" min="0.02" max="1" step="0.01" value="0.2" /><span id="density-v" class="mono">20%</span></div>
         <div class="vc-row"><label>LEO altitude ×</label><input id="exag" type="range" min="1" max="6" step="0.5" value="3" /><span id="exag-v" class="mono">3×</span></div>
         <div class="vc-row"><label>Point size</label><input id="psize" type="range" min="0.3" max="3" step="0.1" value="1" /></div>
         <div class="vc-row"><label>Uncertainty ×</label><input id="umag" type="range" min="1" max="300" step="1" value="40" /><span id="umag-v" class="mono">40×</span></div>
         <div class="vc-row toggles">
-          <label><input type="checkbox" id="show-shells" checked /> Band shells</label>
-          <label><input type="checkbox" id="show-labels" checked /> Labels</label>
-          <label><input type="checkbox" id="show-j2" checked /> J2 drift</label>
+          <label><input type="checkbox" id="show-j2" checked /> J2 drift (orbit precession)</label>
         </div>
       </div>
 

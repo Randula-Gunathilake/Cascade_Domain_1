@@ -62,7 +62,23 @@ export function renderObject(app) {
   const e = info.elements;
   const sc = info.screening;
   const conj = sc?.conjunctions || [];
+  const pYear = app.riskOf ? app.riskOf(info.index) : null;
+  const top = conj[0];
+  const snaps = info.uncertainty.snapshots;
+  const snapSel = app.uncSnap < 0 || app.uncSnap >= snaps.length ? snaps.length - 1 : app.uncSnap;
   el.innerHTML = `
+    <div class="card hero">
+      <div id="ob-closeup-slot"></div>
+      <p class="hero-text"><b class="mono">${info.id}</b> is ${info.status === "active" ? "an active" : info.status === "dead" ? "a dead" : "a piece of"}
+        ${info.status === "debris" ? "debris" : `${info.size} ${info.purpose} satellite`} owned by ${info.operator}, at
+        <b>${Math.round(e.alt_km).toLocaleString()} km</b> (${info.band}), going round the Earth every <b>${e.period_min.toFixed(0)} min</b>
+        on an orbit tilted <b>${e.i_deg.toFixed(1)}°</b> to the equator.</p>
+      <div class="hero-stats">
+        ${pYear !== null ? `<div><span class="k">Chance destroyed this year</span><span class="v ${pYear > 0.005 ? "bad" : "good"}">${pct(pYear, 2)}</span></div>` : ""}
+        <div><span class="k">Position uncertainty in ${snaps[snaps.length - 1].t_h.toFixed(0)} h</span><span class="v">±${Math.round(snaps[snaps.length - 1].sigma_rtn_km[1] * 3000).toLocaleString()} m</span></div>
+        <div><span class="k">Closest call (${app.panel.applied.horizon_hours} h)</span><span class="v">${top ? (top.miss_km < 1 ? (top.miss_km * 1000).toFixed(0) + " m" : top.miss_km.toFixed(1) + " km") + " · " + actionBadge(top.action) : "none"}</span></div>
+      </div>
+    </div>
     <div class="card"><h4><span class="mono">${info.id}</span> · ${info.status} ${info.size} · ${info.band}</h4>
       <div class="grid2">
         <span class="k">Operator</span><span class="v">${info.operator}</span>
@@ -85,7 +101,9 @@ export function renderObject(app) {
     <h3>Prediction uncertainty (1σ)</h3>
     <div class="chart-box" id="ob-sigma"></div>
     <p class="hint">Lines: analytic covariance growth. Dots: ${info.uncertainty.samples} Monte-Carlo particles (${info.uncertainty.integrator.method}).
-      Along-track error grows fastest - this is why predictions days ahead are uncertain. On the globe the cloud is magnified (see "Uncertainty ×").</p>
+      Along-track error grows fastest - this is why predictions days ahead are uncertain.</p>
+    <div class="hint">Show the uncertainty cloud on the globe at:</div>
+    <div class="segrow" id="ob-snaps">${snaps.map((s, k) => `<button class="seg ${k === snapSel ? "on" : ""}" data-k="${k}">+${s.t_h.toFixed(0)} h</button>`).join("")}</div>
     <h3>Close approaches in the next ${app.panel.applied.horizon_hours} h</h3>
     ${sc ? `<p class="hint">${fmtInt(sc.catalogue)} objects → ${fmtInt(sc.after_apogee_filter)} after altitude filter → ${fmtInt(sc.candidates_screened)} after orbit-geometry filter, ${sc.steps} time steps of ${sc.step_s}s. Found ${fmtInt(sc.total_found || 0)} approaches &lt; ${app.panel.applied.screen_km} km.</p>
       <div>${Object.entries(sc.counts || {}).filter(([, v]) => v).map(([k, v]) => actionBadge(k, `${k.replace("_", " ")}: ${v}`)).join(" ")}</div>` : ""}
@@ -99,8 +117,13 @@ export function renderObject(app) {
       <p class="hint">Click a row: the clock jumps to the time of closest approach and the camera flies there. Angle = between the two velocity vectors (90° = crossing, 180° = head-on).</p>`
       : `<div class="empty">${sc ? "No close approaches within the screening distance." : "Screening not available offline."}</div>`}
     <div class="run-row"><button class="primary" id="ob-lab">Open encounter lab for this satellite</button></div>`;
+  const slot = $("#ob-closeup-slot");
+  if (slot && app.closeUp) slot.appendChild(app.closeUp.el);
+  $$("#ob-snaps button").forEach((b) => (b.onclick = () => {
+    $$("#ob-snaps button").forEach((x) => x.classList.toggle("on", x === b));
+    app.setUncSnap(+b.dataset.k);
+  }));
   const an = info.uncertainty.analytic;
-  const snaps = info.uncertainty.snapshots;
   xyChart($("#ob-sigma"), [
     { label: "along-track", data: an.t_h.map((t, i) => ({ x: t, y: an.sT[i] * 1000 })), color: "#e76f51" },
     { label: "radial", data: an.t_h.map((t, i) => ({ x: t, y: an.sR[i] * 1000 })), color: "#60a5fa" },
