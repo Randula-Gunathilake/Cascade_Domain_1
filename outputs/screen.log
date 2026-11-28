@@ -1,0 +1,21 @@
+318849 LEO objects, 129100 intact primaries, window 2.0 h
+  t=      0s  step 0/721  encounters 633  1s
+  t=    600s  step 60/721  encounters 36635  48s
+  t=   1200s  step 120/721  encounters 69531  131s
+  t=   1800s  step 180/721  encounters 101163  208s
+  t=   2400s  step 240/721  encounters 131037  306s
+  t=   3000s  step 300/721  encounters 160692  394s
+  t=   3600s  step 360/721  encounters 190743  492s
+  t=   4200s  step 420/721  encounters 221112  585s
+  t=   4800s  step 480/721  encounters 253379  693s
+  t=   5400s  step 540/721  encounters 287423  814s
+  t=   6000s  step 600/721  encounters 323792  928s
+  t=   6600s  step 660/721  encounters 358774  1030s
+  t=   7200s  step 720/721  encounters 391933  1129s
+                    n  pc_gt_1e4  min_miss_km
+kind                                         
+active-active   52902         41     0.008498
+active-dead     35329          0     0.029102
+active-debris  123216          0     0.004363
+dead-dead        9245          0     0.026036
+dead-debris     68746          1     0.012439

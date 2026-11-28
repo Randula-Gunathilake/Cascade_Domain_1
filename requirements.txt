@@ -1,0 +1,11 @@
+numpy
+pandas
+scipy
+scikit-learn
+lightgbm
+openpyxl
+matplotlib
+onnx
+onnxruntime
+onnxmltools
+skl2onnx

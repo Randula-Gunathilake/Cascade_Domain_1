@@ -1,0 +1,28 @@
+318849 LEO objects, 129100 intact primaries, window 24.0 h, 5 workers
+  slice 1/20 done, encounters so far 235093
+  slice 2/20 done, encounters so far 463842
+  slice 3/20 done, encounters so far 690763
+  slice 4/20 done, encounters so far 920291
+  slice 5/20 done, encounters so far 1158241
+  slice 6/20 done, encounters so far 1393696
+  slice 7/20 done, encounters so far 1625138
+  slice 8/20 done, encounters so far 1860188
+  slice 9/20 done, encounters so far 2089023
+  slice 10/20 done, encounters so far 2323134
+  slice 11/20 done, encounters so far 2555248
+  slice 12/20 done, encounters so far 2790025
+  slice 13/20 done, encounters so far 3020352
+  slice 14/20 done, encounters so far 3253037
+  slice 15/20 done, encounters so far 3488512
+  slice 16/20 done, encounters so far 3722545
+  slice 17/20 done, encounters so far 3950634
+  slice 18/20 done, encounters so far 4184733
+  slice 19/20 done, encounters so far 4420081
+  slice 20/20 done, encounters so far 4652137
+                     n  pc_gt_1e4  min_miss_km
+kind                                          
+active-active   646418        533     0.005182
+active-dead     421586         18     0.012314
+active-debris  1477468          0     0.002651
+dead-dead       109914          0     0.010511
+dead-debris     815619          1     0.005982

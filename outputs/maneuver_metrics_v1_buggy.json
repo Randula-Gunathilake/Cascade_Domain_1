@@ -1,0 +1,31 @@
+{
+ "conjunctions_screened": 289438,
+ "actionable": 4959,
+ "passive_high_risk": 2407,
+ "planned": 4959,
+ "pass_do_no_harm": 3956,
+ "residual_below_target_1e7": 4082,
+ "residual_pc_median": 0.0,
+ "pass_by_round": {
+  "0": 3825,
+  "1": 58,
+  "2": 1076
+ },
+ "median_dv_ms": 0.002455969546344269,
+ "p95_dv_ms": 0.01938601300016581,
+ "total_propellant_kg": 1.2071676184648916,
+ "by_power": {
+  "fusion": {
+   "n": 2545,
+   "median_dv": 0.0030449052542747155,
+   "median_lead_orbits": 1.0
+  },
+  "solar": {
+   "n": 2414,
+   "median_dv": 0.0019946539953052764,
+   "median_lead_orbits": 1.0
+  }
+ },
+ "risk_removed_sum_pc": 0.03692450638056141,
+ "untracked_encounter_risk_sum_pc": 0.0018602132526609862
+}

@@ -1,0 +1,38 @@
+{
+ "leo_debris": 189749,
+ "debris_with_no_surviving_parent": 139392,
+ "debris_with_unique_likely_parent": 28440,
+ "debris_with_ambiguous_parent": 21917,
+ "derelicts_with_linked_fragments": 17213,
+ "linked_parents_still_dead_in_orbit": 13028,
+ "operators": 250,
+ "top10_operators_share_of_cleanup": 0.10409643237214126,
+ "unknown_records_lost_share": 0.0035586723153448706,
+ "top5": {
+  "Vanguard Industries": {
+   "debris_pieces": 1949,
+   "dead_satellites": 472,
+   "suggested_cleanup_share": 0.0108
+  },
+  "Nova Technologies": {
+   "debris_pieces": 1938,
+   "dead_satellites": 469,
+   "suggested_cleanup_share": 0.0107
+  },
+  "Pioneer Aerospace": {
+   "debris_pieces": 1877,
+   "dead_satellites": 435,
+   "suggested_cleanup_share": 0.0106
+  },
+  "Tiangong Collective": {
+   "debris_pieces": 1846,
+   "dead_satellites": 415,
+   "suggested_cleanup_share": 0.0104
+  },
+  "Rhea Defense": {
+   "debris_pieces": 1948,
+   "dead_satellites": 468,
+   "suggested_cleanup_share": 0.0104
+  }
+ }
+}

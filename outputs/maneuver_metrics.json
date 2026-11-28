@@ -1,0 +1,45 @@
+{
+ "conjunctions_screened": 289438,
+ "actionable": 4959,
+ "passive_high_risk": 2407,
+ "planned": 4954,
+ "pass_do_no_harm": 4952,
+ "residual_below_target_1e7": 4930,
+ "residual_pc_median": 0.0,
+ "pass_by_round": {
+  "0": 4129,
+  "1": 653,
+  "2": 146,
+  "3": 24
+ },
+ "pass_by_kind": {
+  "active-active": 1.0,
+  "active-dead": 0.9989,
+  "active-debris": 0.9997
+ },
+ "burns_by_other_satellite": 66,
+ "lead_orbits_used": {
+  "0.5": 94,
+  "0.75": 228,
+  "1.0": 282,
+  "1.5": 4350
+ },
+ "median_correction_scale": 1.0,
+ "median_dv_ms": 0.06921799396942394,
+ "p95_dv_ms": 0.23631524367862383,
+ "total_propellant_kg": 20.197108129877428,
+ "by_power": {
+  "fusion": {
+   "n": 2543,
+   "median_dv": 0.07903352883333184,
+   "median_lead_orbits": 1.5
+  },
+  "solar": {
+   "n": 2411,
+   "median_dv": 0.060217638685689086,
+   "median_lead_orbits": 1.5
+  }
+ },
+ "risk_removed_sum_pc": 0.040645993002132855,
+ "untracked_encounter_risk_sum_pc": 0.0018602132526609862
+}

@@ -1,0 +1,105 @@
+{
+ "Business as usual": {
+  "debris_2209": 4448537.25,
+  "debris_2209_p10_p90": [
+   4272964.5,
+   4690468.6
+  ],
+  "active_destroyed_by_2209": 4258.5,
+  "active_destroyed_by_2209_p10_p90": [
+   4170.2,
+   4405.1
+  ],
+  "collisions_per_yr_2209": 3389.0,
+  "final_year_median": 2216,
+  "debris_final_mean": 15882605.375,
+  "runs_stopped_as_runaway": 8,
+  "seeds": 8
+ },
+ "AI collision avoidance": {
+  "debris_2209": 1882945.75,
+  "debris_2209_p10_p90": [
+   1765424.6,
+   1976297.0
+  ],
+  "active_destroyed_by_2209": 571.625,
+  "active_destroyed_by_2209_p10_p90": [
+   531.9,
+   611.8
+  ],
+  "collisions_per_yr_2209": 1030.375,
+  "final_year_median": 2222,
+  "debris_final_mean": 15787649.75,
+  "runs_stopped_as_runaway": 8,
+  "seeds": 8
+ },
+ "+ end-of-life disposal": {
+  "debris_2209": 1259432.0,
+  "debris_2209_p10_p90": [
+   1206843.3,
+   1312103.5
+  ],
+  "active_destroyed_by_2209": 452.25,
+  "active_destroyed_by_2209_p10_p90": [
+   438.4,
+   465.4
+  ],
+  "collisions_per_yr_2209": 505.875,
+  "final_year_median": 2224,
+  "debris_final_mean": 5199624.375,
+  "runs_stopped_as_runaway": 0,
+  "seeds": 8
+ },
+ "Full plan (+ADR, sensing)": {
+  "debris_2209": 902894.375,
+  "debris_2209_p10_p90": [
+   872637.9,
+   940523.2
+  ],
+  "active_destroyed_by_2209": 126.0,
+  "active_destroyed_by_2209_p10_p90": [
+   118.2,
+   131.9
+  ],
+  "collisions_per_yr_2209": 265.0,
+  "final_year_median": 2224,
+  "debris_final_mean": 1837128.125,
+  "runs_stopped_as_runaway": 0,
+  "seeds": 8
+ },
+ "Full plan + laser sweeping": {
+  "debris_2209": 494985.75,
+  "debris_2209_p10_p90": [
+   479363.3,
+   522681.6
+  ],
+  "active_destroyed_by_2209": 139.625,
+  "active_destroyed_by_2209_p10_p90": [
+   125.7,
+   149.9
+  ],
+  "collisions_per_yr_2209": 175.125,
+  "final_year_median": 2224,
+  "debris_final_mean": 461288.0,
+  "runs_stopped_as_runaway": 0,
+  "seeds": 8
+ },
+ "Full plan + sweeping 25%/yr": {
+  "debris_2209": 243900.875,
+  "debris_2209_p10_p90": [
+   235880.1,
+   252448.6
+  ],
+  "active_destroyed_by_2209": 134.125,
+  "active_destroyed_by_2209_p10_p90": [
+   123.9,
+   142.9
+  ],
+  "collisions_per_yr_2209": 109.0,
+  "final_year_median": 2224,
+  "debris_final_mean": 177441.875,
+  "runs_stopped_as_runaway": 0,
+  "seeds": 8
+ },
+ "early_failure_hazard_per_yr": 0.011327307435773593
+}

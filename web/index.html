@@ -1,0 +1,493 @@
+<title>LEO Mission Control</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@500;600;700&family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&display=swap">
+<style>
+/* Layout: operations console. Live globe left, tabbed analysis panel right; stacks on phones. */
+:root {
+  color-scheme: dark;
+  --bg: #0a111d;
+  --panel: #101a2a;
+  --raise: #16233a;
+  --line: #23324d;
+  --ink: #e4ebf5;
+  --ink2: #a3b3c9;
+  --muted: #71839c;
+  --accent: #f0b23e;
+  --active: #3987e5;
+  --dead: #d95926;
+  --debris: #7f8a9b;
+  --frag: #e66767;
+  --good: #0ca30c;
+  --warn: #fab219;
+  --crit: #d03b3b;
+  --s1: #3987e5; --s2: #d95926; --s3: #199e70; --s4: #c98500; --s5: #d55181; --s6: #9085e9;
+  --f-display: "Barlow Condensed", "Arial Narrow", system-ui, sans-serif;
+  --f-body: "IBM Plex Sans", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --f-mono: "IBM Plex Mono", ui-monospace, "Cascadia Mono", Consolas, monospace;
+}
+html, body { height: 100%; }
+body { background: var(--bg); color: var(--ink); font: 14px/1.5 var(--f-body); }
+* { box-sizing: border-box; }
+button { font: inherit; color: inherit; }
+button:focus-visible, [tabindex]:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+.app { height: 100%; display: grid; grid-template-rows: auto 1fr; }
+header.bar {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 10px 18px;
+  padding-block: 10px; padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px));
+  border-bottom: 1px solid var(--line); background: var(--panel);
+}
+.brand { display: flex; align-items: baseline; gap: 10px; min-width: 0; }
+.brand h1 { margin: 0; font: 700 22px/1 var(--f-display); letter-spacing: .04em; text-transform: uppercase; }
+.brand span { color: var(--muted); font: 500 12px var(--f-mono); letter-spacing: .06em; text-transform: uppercase; }
+.clock { margin-left: auto; display: flex; align-items: center; gap: 8px; font: 500 13px var(--f-mono); font-variant-numeric: tabular-nums; }
+.clock .t { color: var(--accent); min-width: 9ch; }
+.btn { background: var(--raise); border: 1px solid var(--line); border-radius: 6px; padding: 5px 10px; cursor: pointer; }
+.btn:hover { border-color: var(--ink2); }
+.btn.primary { background: var(--accent); color: #1b1300; border-color: var(--accent); font-weight: 600; }
+.btn.danger { background: var(--crit); border-color: var(--crit); color: #fff; font-weight: 600; }
+select.btn { appearance: auto; }
+
+main.split { display: grid; grid-template-columns: minmax(0, 1fr) minmax(340px, 440px); min-height: 0; }
+.globe { position: relative; min-height: 0; overflow: hidden; }
+.globe canvas { display: block; width: 100%; height: 100%; cursor: grab; }
+.legend { position: absolute; left: 12px; bottom: 12px; display: flex; flex-wrap: wrap; gap: 6px 14px; padding: 8px 10px;
+  background: color-mix(in srgb, var(--panel) 85%, transparent); border: 1px solid var(--line); border-radius: 8px; font-size: 12px; color: var(--ink2); }
+.legend i { display: inline-block; width: 9px; height: 9px; border-radius: 50%; margin-right: 6px; vertical-align: -1px; }
+.hint { position: absolute; right: 12px; top: 12px; font: 12px var(--f-mono); color: var(--muted); }
+.pick { position: absolute; right: 12px; bottom: 12px; max-width: min(320px, calc(100% - 24px)); padding: 10px 12px;
+  background: var(--panel); border: 1px solid var(--line); border-radius: 8px; font-size: 13px; }
+.pick b { font: 600 15px var(--f-mono); }
+
+aside.panel { border-left: 1px solid var(--line); background: var(--panel); display: grid; grid-template-rows: auto 1fr; min-height: 0; }
+nav.tabs { display: flex; overflow-x: auto; border-bottom: 1px solid var(--line); }
+nav.tabs button { flex: 1 0 auto; background: none; border: 0; border-bottom: 2px solid transparent; padding: 10px 12px; cursor: pointer;
+  font: 600 14px var(--f-display); letter-spacing: .06em; text-transform: uppercase; color: var(--ink2); }
+nav.tabs button[aria-selected="true"] { color: var(--ink); border-bottom-color: var(--accent); }
+.view { overflow-y: auto; padding: 16px; display: flex; flex-direction: column; gap: 16px; min-height: 0; }
+.view h2 { margin: 0; font: 600 21px/1.15 var(--f-display); letter-spacing: .02em; text-wrap: balance; }
+.view h3 { margin: 0 0 6px; font: 600 13px var(--f-display); letter-spacing: .1em; text-transform: uppercase; color: var(--ink2); }
+.view p { margin: 0; color: var(--ink2); max-width: 62ch; }
+.kpis { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+.kpi { background: var(--raise); border: 1px solid var(--line); border-radius: 8px; padding: 10px 12px; min-width: 0; }
+.kpi .v { font: 600 24px/1.1 var(--f-display); font-variant-numeric: tabular-nums; }
+.kpi .l { font-size: 12px; color: var(--ink2); }
+.kpi.bad .v { color: var(--frag); } .kpi.ok .v { color: #4cc27a; } .kpi.acc .v { color: var(--accent); }
+table.t { width: 100%; border-collapse: collapse; font-size: 13px; }
+table.t th { text-align: left; font: 600 11px var(--f-mono); letter-spacing: .06em; text-transform: uppercase; color: var(--muted); padding: 4px 6px; border-bottom: 1px solid var(--line); }
+table.t td { padding: 6px; border-bottom: 1px solid color-mix(in srgb, var(--line) 60%, transparent); font-variant-numeric: tabular-nums; vertical-align: top; }
+table.t tr.row { cursor: pointer; } table.t tr.row:hover td { background: var(--raise); }
+table.t tr.sel td { background: color-mix(in srgb, var(--accent) 14%, transparent); }
+.mono { font-family: var(--f-mono); }
+.chip { display: inline-block; padding: 1px 7px; border-radius: 999px; font: 500 11px var(--f-mono); border: 1px solid var(--line); white-space: nowrap; }
+.chip.ok { color: #4cc27a; border-color: color-mix(in srgb, #4cc27a 50%, transparent); }
+.chip.bad { color: var(--frag); border-color: color-mix(in srgb, var(--frag) 50%, transparent); }
+.chip.fus { color: var(--accent); border-color: color-mix(in srgb, var(--accent) 50%, transparent); }
+.card { background: var(--raise); border: 1px solid var(--line); border-radius: 8px; padding: 12px; display: flex; flex-direction: column; gap: 8px; }
+.dl { display: grid; grid-template-columns: auto 1fr; gap: 3px 12px; font-size: 13px; }
+.dl dt { color: var(--muted); } .dl dd { margin: 0; font-family: var(--f-mono); font-variant-numeric: tabular-nums; }
+.bars { display: flex; gap: 6px; align-items: flex-end; height: 70px; }
+.bars div { flex: 1; background: var(--active); border-radius: 3px 3px 0 0; min-height: 2px; position: relative; }
+.bars span { position: absolute; top: -18px; left: 0; right: 0; text-align: center; font: 11px var(--f-mono); color: var(--ink); }
+.bars-l { display: flex; gap: 6px; } .bars-l span { flex: 1; text-align: center; font-size: 11px; color: var(--muted); }
+svg text { fill: var(--ink2); font: 11px var(--f-mono); }
+svg .grid { stroke: var(--line); stroke-width: 1; }
+.seg { display: inline-flex; border: 1px solid var(--line); border-radius: 6px; overflow: hidden; }
+.seg button { background: none; border: 0; padding: 4px 10px; cursor: pointer; color: var(--ink2); font-size: 12px; }
+.seg button[aria-pressed="true"] { background: var(--raise); color: var(--ink); }
+.tip { position: fixed; pointer-events: none; background: var(--raise); border: 1px solid var(--line); border-radius: 6px; padding: 6px 8px; font: 12px var(--f-mono); z-index: 20; }
+.timeline { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 6px; }
+.timeline div { background: var(--bg); border: 1px solid var(--line); border-radius: 6px; padding: 6px; text-align: center; font-size: 12px; }
+.timeline div.on { border-color: var(--accent); }
+.timeline b { display: block; font: 600 18px var(--f-display); }
+.loading { position: absolute; inset: 0; display: grid; place-items: center; color: var(--muted); font: 13px var(--f-mono); }
+.note { font-size: 12px; color: var(--muted); }
+
+@media (max-width: 860px) {
+  .app { height: auto; }
+  main.split { grid-template-columns: minmax(0, 1fr); }
+  .globe { height: 62vh; min-height: 340px; }
+  aside.panel { border-left: 0; border-top: 1px solid var(--line); }
+  .view { overflow: visible; }
+  .clock { margin-left: 0; }
+}
+@media (prefers-reduced-motion: reduce) { * { scroll-behavior: auto !important; } }
+</style>
+
+<div class="app">
+  <header class="bar">
+    <div class="brand"><h1>LEO Mission Control</h1><span>99 AR · Junk Jam</span></div>
+    <div class="clock" aria-label="Simulation clock">
+      <span>T+</span><span class="t" id="clock">00:00:00</span>
+      <button class="btn" id="play" aria-pressed="true">Pause</button>
+      <select class="btn" id="speed" aria-label="Simulation speed">
+        <option value="10">10×</option><option value="60" selected>60×</option><option value="300">300×</option><option value="1200">1200×</option>
+      </select>
+    </div>
+  </header>
+  <main class="split">
+    <section class="globe" id="globe" aria-label="Live view of LEO objects">
+      <div class="loading" id="loading">Loading orbits…</div>
+      <div class="hint">Drag to rotate · scroll to zoom · click an object</div>
+      <div class="legend">
+        <span><i style="background:var(--active)"></i>Active</span>
+        <span><i style="background:var(--dead)"></i>Dead</span>
+        <span><i style="background:var(--debris)"></i>Debris</span>
+        <span><i style="background:var(--frag)"></i>Breakup fragments</span>
+        <span><i style="background:var(--accent)"></i>Selected</span>
+      </div>
+      <div class="pick" id="pick" hidden></div>
+    </section>
+    <aside class="panel">
+      <nav class="tabs" role="tablist" id="tabs">
+        <button role="tab" aria-selected="true" data-v="fleet">Fleet</button>
+        <button role="tab" aria-selected="false" data-v="dodge">Dodges</button>
+        <button role="tab" aria-selected="false" data-v="breakup">Breakup</button>
+        <button role="tab" aria-selected="false" data-v="future">Strategies</button>
+        <button role="tab" aria-selected="false" data-v="capacity">Capacity</button>
+        <button role="tab" aria-selected="false" data-v="cleanup">Cleanup</button>
+      </nav>
+      <div class="view" id="view"></div>
+    </aside>
+  </main>
+</div>
+<div class="tip" id="tip" hidden></div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.js"></script>
+<script>
+const RE = 6378.137, MU = 398600.4418, D2R = Math.PI / 180;
+const fmt = (v, d = 0) => v == null || !isFinite(v) ? "–" : Number(v).toLocaleString("en", { maximumFractionDigits: d, minimumFractionDigits: d });
+const pct = (v, d = 1) => v == null ? "–" : (v * 100).toFixed(d) + "%";
+const css = n => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
+const $ = id => document.getElementById(id);
+let D, simT = 0, playing = true, speed = 60, selected = -1, breakupAt = null, currentTab = "fleet";
+
+// ---------------------------------------------------------------- orbit math
+function elementsOf(o, k) {
+  return { a: o.a[k], e: o.e[k], i: o.i[k] * D2R, O: o.O[k] * D2R, w: o.w[k] * D2R, M: o.M[k] * D2R };
+}
+function posAt(el, t, out, off) {
+  const n = Math.sqrt(MU / (el.a * el.a * el.a));
+  let M = el.M + n * t, E = M;
+  for (let j = 0; j < 6; j++) E -= (E - el.e * Math.sin(E) - M) / (1 - el.e * Math.cos(E));
+  const xp = el.a * (Math.cos(E) - el.e), yp = el.a * Math.sqrt(1 - el.e * el.e) * Math.sin(E);
+  const cO = Math.cos(el.O), sO = Math.sin(el.O), cw = Math.cos(el.w), sw = Math.sin(el.w), ci = Math.cos(el.i), si = Math.sin(el.i);
+  const x = (cO * cw - sO * sw * ci) * xp + (-cO * sw - sO * cw * ci) * yp;
+  const y = (sO * cw + cO * sw * ci) * xp + (-sO * sw + cO * cw * ci) * yp;
+  const z = (sw * si) * xp + (cw * si) * yp;
+  // ECI (z north) -> scene (y up), unit = Earth radius
+  out[off] = x / RE; out[off + 1] = z / RE; out[off + 2] = -y / RE;
+}
+
+// ---------------------------------------------------------------- scene
+let renderer, scene, camera, controls, earth, pts, ptsGeo, cloudPts, cloudGeo, selMarker, orbitA, orbitB, els = [], cloudEls = [];
+function initScene() {
+  const host = $("globe");
+  renderer = new THREE.WebGLRenderer({ antialias: true });
+  renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+  host.prepend(renderer.domElement);
+  scene = new THREE.Scene();
+  camera = new THREE.PerspectiveCamera(45, 1, 0.01, 100);
+  camera.position.set(0, 1.6, 4.2);
+  controls = new THREE.OrbitControls(camera, renderer.domElement);
+  controls.enableDamping = true; controls.minDistance = 1.3; controls.maxDistance = 9;
+  scene.add(new THREE.AmbientLight(0x5a6a85, 0.9));
+  const sun = new THREE.DirectionalLight(0xffffff, 0.9); sun.position.set(5, 2, 3); scene.add(sun);
+  earth = new THREE.Group();
+  earth.add(new THREE.Mesh(new THREE.SphereGeometry(1, 64, 48), new THREE.MeshPhongMaterial({ color: 0x15365e, shininess: 8 })));
+  // graticule every 30 degrees
+  const g = [];
+  for (let lat = -60; lat <= 60; lat += 30) for (let lo = 0; lo < 360; lo += 4) {
+    const p = (la, l) => [Math.cos(la * D2R) * Math.cos(l * D2R) * 1.002, Math.sin(la * D2R) * 1.002, Math.cos(la * D2R) * Math.sin(l * D2R) * 1.002];
+    g.push(...p(lat, lo), ...p(lat, lo + 4));
+  }
+  for (let lo = 0; lo < 360; lo += 30) for (let la = -90; la < 90; la += 4) {
+    const p = (la, l) => [Math.cos(la * D2R) * Math.cos(l * D2R) * 1.002, Math.sin(la * D2R) * 1.002, Math.cos(la * D2R) * Math.sin(l * D2R) * 1.002];
+    g.push(...p(la, lo), ...p(la + 4, lo));
+  }
+  const gg = new THREE.BufferGeometry(); gg.setAttribute("position", new THREE.Float32BufferAttribute(g, 3));
+  earth.add(new THREE.LineSegments(gg, new THREE.LineBasicMaterial({ color: 0x2c5688, transparent: true, opacity: 0.55 })));
+  scene.add(earth);
+  const rim = new THREE.Mesh(new THREE.SphereGeometry(1.035, 48, 32),
+    new THREE.MeshBasicMaterial({ color: 0x3c7bd0, transparent: true, opacity: 0.08, side: THREE.BackSide }));
+  scene.add(rim);
+
+  const o = D.objects, n = o.id.length;
+  for (let k = 0; k < n; k++) els.push(elementsOf(o, k));
+  ptsGeo = new THREE.BufferGeometry();
+  ptsGeo.setAttribute("position", new THREE.BufferAttribute(new Float32Array(n * 3), 3));
+  const col = new Float32Array(n * 3), cs = [new THREE.Color(css("--active")), new THREE.Color(css("--dead")), new THREE.Color(css("--debris"))];
+  for (let k = 0; k < n; k++) { const c = cs[o.s[k]]; col.set([c.r, c.g, c.b], k * 3); }
+  ptsGeo.setAttribute("color", new THREE.BufferAttribute(col, 3));
+  pts = new THREE.Points(ptsGeo, new THREE.PointsMaterial({ size: 0.012, vertexColors: true, sizeAttenuation: true }));
+  scene.add(pts);
+
+  const c = D.cloud;
+  for (let k = 0; k < c.a.length; k++) cloudEls.push(elementsOf(c, k));
+  cloudGeo = new THREE.BufferGeometry();
+  cloudGeo.setAttribute("position", new THREE.BufferAttribute(new Float32Array(c.a.length * 3), 3));
+  cloudPts = new THREE.Points(cloudGeo, new THREE.PointsMaterial({ size: 0.016, color: new THREE.Color(css("--frag")) }));
+  cloudPts.visible = false; scene.add(cloudPts);
+
+  selMarker = new THREE.Mesh(new THREE.SphereGeometry(0.018, 16, 12), new THREE.MeshBasicMaterial({ color: new THREE.Color(css("--accent")) }));
+  selMarker.visible = false; scene.add(selMarker);
+  orbitA = makeOrbitLine(css("--accent")); orbitB = makeOrbitLine(css("--frag"));
+
+  const ray = new THREE.Raycaster(); ray.params.Points.threshold = 0.02;
+  let down = null;
+  renderer.domElement.addEventListener("pointerdown", e => { down = [e.clientX, e.clientY]; });
+  renderer.domElement.addEventListener("pointerup", e => {
+    if (!down || Math.hypot(e.clientX - down[0], e.clientY - down[1]) > 4) return;
+    const r = renderer.domElement.getBoundingClientRect();
+    ray.setFromCamera({ x: (e.clientX - r.left) / r.width * 2 - 1, y: -(e.clientY - r.top) / r.height * 2 + 1 }, camera);
+    const hit = ray.intersectObject(pts)[0];
+    if (hit) select(hit.index, true);
+  });
+  new ResizeObserver(resize).observe(host); resize();
+  $("loading").hidden = true;
+  requestAnimationFrame(tick);
+}
+function makeOrbitLine(color) {
+  const geo = new THREE.BufferGeometry(); geo.setAttribute("position", new THREE.BufferAttribute(new Float32Array(181 * 3), 3));
+  const line = new THREE.Line(geo, new THREE.LineBasicMaterial({ color: new THREE.Color(color), transparent: true, opacity: 0.9 }));
+  line.visible = false; scene.add(line); return line;
+}
+function drawOrbit(line, el) {
+  if (!el) { line.visible = false; return; }
+  const n = Math.sqrt(MU / el.a ** 3), T = 2 * Math.PI / n, arr = line.geometry.attributes.position.array;
+  for (let k = 0; k <= 180; k++) posAt(el, simT + T * k / 180, arr, k * 3);
+  line.geometry.attributes.position.needsUpdate = true; line.visible = true;
+}
+function resize() {
+  const host = $("globe"), w = host.clientWidth, h = host.clientHeight;
+  renderer.setSize(w, h, false); camera.aspect = w / Math.max(h, 1); camera.updateProjectionMatrix();
+}
+let last = performance.now();
+function tick(now) {
+  const dt = Math.min((now - last) / 1000, 0.1); last = now;
+  if (playing) simT += dt * speed;
+  const arr = ptsGeo.attributes.position.array;
+  for (let k = 0; k < els.length; k++) posAt(els[k], simT, arr, k * 3);
+  ptsGeo.attributes.position.needsUpdate = true;
+  if (breakupAt !== null) {
+    const ca = cloudGeo.attributes.position.array;
+    for (let k = 0; k < cloudEls.length; k++) posAt(cloudEls[k], simT, ca, k * 3);
+    cloudGeo.attributes.position.needsUpdate = true;
+    if (currentTab === "breakup") updateTimeline();
+  }
+  earth.rotation.y = simT * 7.2921e-5;
+  if (selected >= 0) { selMarker.position.fromArray(arr, selected * 3); selMarker.visible = true; }
+  const s = Math.floor(simT), hh = Math.floor(s / 3600), mm = Math.floor(s % 3600 / 60), ss = s % 60;
+  $("clock").textContent = [hh, mm, ss].map(v => String(v).padStart(2, "0")).join(":");
+  controls.update(); renderer.render(scene, camera);
+  requestAnimationFrame(tick);
+}
+
+// ---------------------------------------------------------------- selection
+const idIndex = new Map();
+function select(k, fromGlobe) {
+  selected = k;
+  const o = D.objects, id = o.id[k], det = D.details[id];
+  drawOrbit(orbitA, els[k]);
+  const other = det && det.dodges[0] ? idIndex.get(det.dodges[0].other) : undefined;
+  drawOrbit(orbitB, other !== undefined ? els[other] : null);
+  const st = ["Active", "Dead", "Debris"][o.s[k]];
+  const pick = $("pick"); pick.hidden = false;
+  pick.innerHTML = `<b>${id}</b> <span class="chip">${st}</span><dl class="dl" style="margin-top:6px">
+    <dt>Altitude</dt><dd>${fmt(o.alt[k])} km</dd><dt>Inclination</dt><dd>${fmt(o.i[k], 1)}°</dd>
+    <dt>Mass</dt><dd>${fmt(o.mass[k], 1)} kg</dd><dt>${o.s[k] === 2 ? "Parent operator" : "Operator"}</dt><dd>${o.origin[k]}</dd>
+    <dt>${o.s[k] === 2 ? "Parent mission" : "Mission"}</dt><dd>${o.purpose[k]}</dd><dt>Tracked</dt><dd>${o.trk[k] ? "yes" : "no"}</dd>
+    ${det && det.p_fail ? `<dt>Fails in 1 / 5 / 10 y</dt><dd>${det.p_fail.map(v => pct(v, 0)).join(" / ")}</dd>` : ""}
+    </dl>${det ? `<button class="btn primary" style="margin-top:8px" id="seeDodge">See its dodge plan</button>` : ""}`;
+  if (det) $("seeDodge").onclick = () => { showTab("dodge"); renderDodgeDetail(id); };
+  if (fromGlobe && currentTab === "dodge" && det) renderDodgeDetail(id);
+}
+
+// ---------------------------------------------------------------- views
+const V = $("view");
+function showTab(v) {
+  currentTab = v;
+  for (const b of $("tabs").children) b.setAttribute("aria-selected", b.dataset.v === v);
+  V.scrollTop = 0;
+  ({ fleet: renderFleet, dodge: renderDodges, breakup: renderBreakup, future: renderFuture, capacity: renderCapacity, cleanup: renderCleanup })[v]();
+}
+$("tabs").addEventListener("click", e => { const b = e.target.closest("button"); if (b) showTab(b.dataset.v); });
+
+function renderFleet() {
+  const S = D.summaries, c = D.counts, f = S.failure || {}, m = S.maneuver || {};
+  const total = (c.active || 0) + (c.dead || 0) + (c.debris || 0);
+  V.innerHTML = `
+    <h2>Low Earth orbit, 99 AR</h2>
+    <p>${fmt(total)} tracked objects between 160 and 2,000 km. The globe shows a live sample of ${fmt(D.objects.id.length)}, propagated in your browser.</p>
+    <div class="kpis">
+      <div class="kpi"><div class="v">${fmt(c.active)}</div><div class="l">Active satellites</div></div>
+      <div class="kpi"><div class="v">${fmt(c.dead)}</div><div class="l">Dead satellites</div></div>
+      <div class="kpi"><div class="v">${fmt(c.debris)}</div><div class="l">Debris fragments</div></div>
+      <div class="kpi bad"><div class="v">~197</div><div class="l">Active satellites lost per year if nothing changes</div></div>
+    </div>
+    <div class="card"><h3>Failure model</h3>
+      <p>Gradient-boosted model of when a satellite stops working, exported to ONNX.</p>
+      <dl class="dl"><dt>AUC (out of fold)</dt><dd>${fmt(f.auc, 3)} vs ${fmt(f.auc_age_only_baseline, 3)} age-only</dd>
+      <dt>Brier score</dt><dd>${fmt(f.brier, 4)} vs ${fmt(f.brier_climatology, 4)} flat guess</dd></dl></div>
+    <div class="card"><h3>Avoidance in the last 2 hours</h3>
+      <dl class="dl"><dt>Actionable encounters</dt><dd>${fmt(m.actionable)}</dd>
+      <dt>Dodges that do no harm</dt><dd>${fmt(m.pass_do_no_harm)} (${pct(m.pass_do_no_harm / m.actionable)})</dd>
+      <dt>Median burn</dt><dd>${fmt(m.median_dv_ms * 1000, 1)} mm/s</dd>
+      <dt>Fleet propellant</dt><dd>${fmt(m.total_propellant_kg, 1)} kg</dd></dl></div>
+    <p class="note">Click any dot on the globe to inspect it. Featured satellites have a full dodge plan.</p>`;
+}
+
+function renderDodges() {
+  const rows = Object.entries(D.details).map(([id, d]) => ({ id, d, x: d.dodges[0] })).sort((a, b) => b.x.pc - a.x.pc).slice(0, 60);
+  V.innerHTML = `<h2>Avoidance plans</h2>
+    <p>Each burn is the cheapest that pushes collision probability below 1 in 10 million, checked against all 319k objects so a dodge never creates a new risk.</p>
+    <div id="dodgeDetail"></div>
+    <div style="overflow-x:auto"><table class="t"><thead><tr><th>Satellite</th><th>Threat</th><th>Pc</th><th>Burn</th><th></th></tr></thead><tbody>
+    ${rows.map(r => `<tr class="row" data-id="${r.id}"><td class="mono">${r.id}</td><td>${r.x.kind.split("-")[1]}</td>
+      <td class="mono">${r.x.pc.toExponential(1)}</td><td class="mono">${fmt(r.x.dv_mm_s, 1)} mm/s</td>
+      <td>${r.x.ok ? '<span class="chip ok">safe</span>' : '<span class="chip bad">review</span>'}</td></tr>`).join("")}
+    </tbody></table></div>`;
+  V.querySelector("tbody").addEventListener("click", e => { const tr = e.target.closest("tr"); if (tr) renderDodgeDetail(tr.dataset.id, true); });
+  if (selected >= 0 && D.details[D.objects.id[selected]]) renderDodgeDetail(D.objects.id[selected]);
+}
+function renderDodgeDetail(id, focus) {
+  const d = D.details[id], x = d.dodges[0], k = idIndex.get(id);
+  if (k !== undefined && selected !== k) select(k);
+  if (focus && k !== undefined) {
+    const p = new Float32Array(3); posAt(els[k], simT, p, 0);
+    camera.position.set(p[0] * 2.6, p[1] * 2.6, p[2] * 2.6);
+  }
+  const host = $("dodgeDetail"); if (!host) return;
+  for (const tr of V.querySelectorAll("tr.row")) tr.classList.toggle("sel", tr.dataset.id === id);
+  const lead = x.lead * 95;
+  host.innerHTML = `<div class="card"><h3>${id} · dodge plan</h3>
+    <dl class="dl"><dt>Threat</dt><dd>${x.other} (${x.kind.split("-")[1]})</dd>
+    <dt>Closest approach</dt><dd>T+${fmt(x.tca_min, 0)} min · Pc ${x.pc.toExponential(2)}</dd>
+    <dt>Burn (R / T / N)</dt><dd>${x.dv.map(v => fmt(v, 1)).join(" / ")} mm/s</dd>
+    <dt>Burn timing</dt><dd>${x.lead} orbits (~${fmt(lead)} min) before</dd>
+    <dt>Power</dt><dd><span class="chip ${x.power === "fusion" ? "fus" : ""}">${x.power}</span></dd>
+    <dt>After the burn</dt><dd>Pc ${x.residual ? x.residual.toExponential(1) : "≈0"} · new risk ${x.new_risk ? x.new_risk.toExponential(1) : "none"}</dd>
+    ${d.p_fail ? `<dt>Fails in 1 / 5 / 10 y</dt><dd>${d.p_fail.map(v => pct(v, 0)).join(" / ")}</dd>` : ""}</dl>
+    <p class="note">Amber: this satellite's orbit. Red: the threat's orbit.</p></div>`;
+}
+
+function renderBreakup() {
+  const b = D.drill, lt = b.long_term || {};
+  V.innerHTML = `<h2>Drill: a derelict breaks up without warning</h2>
+    <p>${b.parent.id}, a ${fmt(b.parent.mass_kg)} kg dead satellite at ${fmt(b.parent.altitude_km)} km, ranked #1 for removal, is hit by a 5 kg fragment.</p>
+    <button class="btn danger" id="boom">${breakupAt === null ? "Trigger breakup" : "Restart drill"}</button>
+    <div class="kpis">
+      <div class="kpi bad"><div class="v">${fmt(b.fragments_10cm)}</div><div class="l">Fragments ≥ 10 cm</div></div>
+      <div class="kpi bad"><div class="v">${fmt(b.fragments_1_10cm_untrackable)}</div><div class="l">Lethal 1–10 cm pieces nobody can track</div></div>
+      <div class="kpi"><div class="v">${fmt(b.satellites_threatened)}</div><div class="l">Satellites threatened in 6 h</div></div>
+      <div class="kpi ok"><div class="v">${pct(b.dodged / b.threats_pc_ge_1e6, 0)}</div><div class="l">Threats dodged (${fmt(b.dodged)} of ${fmt(b.threats_pc_ge_1e6)})</div></div>
+    </div>
+    <div><h3>Response timeline</h3><div class="timeline" id="tl">${b.timeline.map(t => `<div data-h="${t.hour}"><b>${t.dodged}/${t.threats}</b>T+${t.hour} h</div>`).join("")}</div>
+    <p class="note" style="margin-top:6px">Dodged / threatened so far. Nothing can move in the first ${fmt(b.detect_delay_min)} minutes while the cloud is catalogued; ${fmt(b.too_soon_to_dodge)} encounters come too soon.</p></div>
+    <div class="card"><h3>The real cost</h3>
+      <p>Over 10 years the untrackable pieces destroy about <b style="color:var(--frag)">${fmt(lt.active_losses_total)}</b> active satellites. Removing this derelict beforehand takes one servicer sortie.</p></div>`;
+  $("boom").onclick = triggerBreakup;
+  updateTimeline();
+}
+function triggerBreakup() {
+  breakupAt = 0; simT = 0; cloudPts.visible = true;
+  const k = idIndex.get(D.drill.parent.id);
+  if (k !== undefined) { select(k); const p = new Float32Array(3); posAt(els[k], 0, p, 0); camera.position.set(p[0] * 3, p[1] * 3, p[2] * 3); }
+  playing = true; $("play").textContent = "Pause"; $("play").setAttribute("aria-pressed", "true");
+  speed = 300; $("speed").value = "300";
+  renderBreakup();
+}
+function updateTimeline() {
+  const tl = $("tl"); if (!tl || breakupAt === null) return;
+  for (const d of tl.children) d.classList.toggle("on", simT >= +d.dataset.h * 3600 - 1800 && simT < +d.dataset.h * 3600 + 1800);
+}
+
+function lineChart(series, opts) {
+  const W = 400, H = 240, L = 44, R = 10, T = 10, B = 26;
+  const xs = series.flatMap(s => s.x), ys = series.flatMap(s => [...s.lo, ...s.hi, ...s.y]).filter(v => v > 0);
+  const x0 = Math.min(...xs), x1 = Math.max(...xs), y0 = Math.log10(Math.min(...ys) * 0.9), y1 = Math.log10(Math.max(...ys) * 1.1);
+  const X = x => L + (x - x0) / (x1 - x0) * (W - L - R), Y = y => T + (1 - (Math.log10(Math.max(y, 1)) - y0) / (y1 - y0)) * (H - T - B);
+  let g = "";
+  for (const v of opts.yticks) if (Math.log10(v) >= y0 && Math.log10(v) <= y1)
+    g += `<line class="grid" x1="${L}" x2="${W - R}" y1="${Y(v)}" y2="${Y(v)}"/><text x="${L - 6}" y="${Y(v) + 4}" text-anchor="end">${opts.yfmt(v)}</text>`;
+  for (let x = Math.ceil(x0 / 5) * 5; x <= x1; x += 5) g += `<text x="${X(x)}" y="${H - 8}" text-anchor="middle">${x}</text>`;
+  for (const s of series) {
+    const band = s.x.map((x, k) => `${X(x)},${Y(s.hi[k])}`).concat(s.x.map((x, k) => `${X(x)},${Y(s.lo[k])}`).reverse()).join(" ");
+    g += `<polygon points="${band}" fill="${s.color}" opacity="0.15"/>`;
+    g += `<polyline points="${s.x.map((x, k) => `${X(x)},${Y(s.y[k])}`).join(" ")}" fill="none" stroke="${s.color}" stroke-width="2"/>`;
+  }
+  return `<svg viewBox="0 0 ${W} ${H}" width="100%" role="img" aria-label="${opts.label}">${g}</svg>`;
+}
+function renderFuture() {
+  const P = D.projection, names = Object.keys(P), colors = ["--s1", "--s2", "--s3", "--s4", "--s5", "--s6"].map(css);
+  const S = D.summaries.projection || {};
+  const series = names.map((n, k) => ({ name: n, x: P[n].year, y: P[n].debris, lo: P[n].lo, hi: P[n].hi, color: colors[k % 6] }));
+  V.innerHTML = `<h2>Which strategy saves LEO?</h2>
+    <p>25-year Monte Carlo of collisions, fragmentation and drag, 8 runs per strategy. Lines are the mean; shading spans 10–90% of runs.</p>
+    ${lineChart(series, { label: "Debris over time by strategy", yticks: [1e5, 2e5, 5e5, 1e6, 2e6, 5e6, 1e7], yfmt: v => v >= 1e6 ? v / 1e6 + "M" : v / 1e3 + "k" })}
+    <div style="overflow-x:auto"><table class="t"><thead><tr><th>Strategy</th><th>Debris 2209</th><th>Sats lost by 2209</th></tr></thead><tbody>
+    ${names.map((n, k) => `<tr><td><i style="display:inline-block;width:10px;height:3px;background:${colors[k % 6]};vertical-align:middle;margin-right:6px"></i>${n}</td>
+      <td class="mono">${S[n] ? fmt(S[n].debris_2209 / 1e6, 2) + "M" : "–"}</td><td class="mono">${S[n] ? fmt(S[n].active_destroyed_by_2209) : "–"}</td></tr>`).join("")}
+    </tbody></table></div>
+    <p class="note">Business as usual and avoidance alone run away (runs stop at 15 million objects). Cleaning the orbit needs laser sweeping of small fragments on top of dodging and removal.</p>`;
+}
+
+function renderCapacity(mode = "plan") {
+  const C = D.capacity.filter(c => c.active > 0 || c.plan > 0), S = D.summaries.capacity || {};
+  const max = Math.max(...C.map(c => Math.max(c.active, Math.min(c[mode], 30000))));
+  const W = 400, row = 15, L = 70, H = C.length * row + 24;
+  const X = v => L + Math.min(v, max) / max * (W - L - 10);
+  let g = "";
+  C.forEach((c, k) => {
+    const y = 10 + k * row, over = c.active > c[mode];
+    g += `<text x="${L - 6}" y="${y + 9}" text-anchor="end">${c.shell}</text>`;
+    g += `<rect x="${L}" y="${y + 1}" width="${Math.max(X(c.active) - L, 1)}" height="${row - 4}" rx="2" fill="${over ? css("--frag") : css("--active")}"><title>${c.shell} km: ${fmt(c.active)} active, capacity ${fmt(c[mode])}</title></rect>`;
+    g += `<line x1="${X(c[mode])}" x2="${X(c[mode])}" y1="${y - 1}" y2="${y + row - 1}" stroke="${css("--accent")}" stroke-width="2"/>`;
+  });
+  V.innerHTML = `<h2>How many satellites can each shell hold?</h2>
+    <p>Sustainable capacity: the largest fleet a 50 km shell can keep for 50 years while losing under 1 in 1,000 satellites a year and handing the shell on with debris no longer growing.</p>
+    <div class="seg" role="group" aria-label="Policy"><button aria-pressed="${mode === "today"}" data-m="today">Today's practice</button><button aria-pressed="${mode === "plan"}" data-m="plan">Full plan</button></div>
+    <div class="kpis">
+      <div class="kpi"><div class="v">${fmt(S.active_now)}</div><div class="l">Active satellites now</div></div>
+      <div class="kpi ${mode === "today" ? "bad" : "ok"}"><div class="v">${fmt(mode === "today" ? S.capacity_today_total : S.capacity_plan_total)}</div><div class="l">Sustainable capacity, all LEO</div></div>
+    </div>
+    <div style="overflow-x:auto"><svg viewBox="0 0 ${W} ${H}" width="100%" role="img" aria-label="Active satellites vs capacity per shell">${g}</svg></div>
+    <p class="note">Bars: active satellites (red where over capacity). Amber tick: capacity, capped at 30,000 for display.</p>
+    <div class="card"><h3>Congestion pricing</h3><p>A licence costs in proportion to the risk one more satellite adds to its shell.</p>
+      <dl class="dl">${(S.most_expensive_shells || []).map(s => `<dt>${s.shell_km} km</dt><dd>${fmt(s.licence_price_index, 0)}× the median shell</dd>`).join("")}</dl></div>`;
+  V.querySelector(".seg").addEventListener("click", e => { const b = e.target.closest("button"); if (b) renderCapacity(b.dataset.m); });
+}
+
+function renderCleanup() {
+  const S = D.summaries, c = S.cleanup || {}, r = S.resource || {}, a = S.attribution || {};
+  V.innerHTML = `<h2>What to remove first</h2>
+    <p>Ranked by expected fragments if hit × chance of being hit × time left in orbit × active satellites nearby.</p>
+    <div style="overflow-x:auto"><table class="t"><thead><tr><th>#</th><th>Object</th><th>Mass</th><th>Alt</th></tr></thead><tbody>
+    ${D.cleanup.slice(0, 10).map((t, k) => `<tr class="row" data-id="${t.satellite_id}"><td class="mono">${k + 1}</td><td class="mono">${t.satellite_id}<br><span class="note">${t.origin}</span></td>
+      <td class="mono">${fmt(t.mass_kg / 1000, 1)} t</td><td class="mono">${fmt(t.altitude_km)} km</td></tr>`).join("")}</tbody></table></div>
+    <div class="kpis">
+      <div class="kpi acc"><div class="v">${fmt(c.missions_for_top_1000)}</div><div class="l">Servicer sorties clear the top 1,000</div></div>
+      <div class="kpi acc"><div class="v">${fmt(r.top1000_targets_mass_t)} t</div><div class="l">Material recovered for an orbital foundry</div></div>
+      <div class="kpi"><div class="v">${fmt(r.launch_energy_already_in_orbit_top1000_GWh)} GWh</div><div class="l">Launch energy already spent on it</div></div>
+      <div class="kpi"><div class="v">${fmt(r.energy_ratio_launch_vs_melt, 0)}×</div><div class="l">Cheaper to melt in orbit than relaunch</div></div>
+    </div>
+    <div class="card"><h3>Who left it</h3>
+      <p>Debris rows carry their parent's operator and mission. ${pct(a.debris_with_no_surviving_parent / a.leo_debris, 0)} of fragments have no surviving parent; ${fmt(a.debris_with_unique_likely_parent)} link to one likely parent. Responsibility is spread across ${fmt(a.operators)} operators (top 10 hold ${pct(a.top10_operators_share_of_cleanup, 0)}), so cleanup fees are proportional.</p></div>`;
+  V.querySelector("tbody").addEventListener("click", e => {
+    const tr = e.target.closest("tr"); if (!tr) return; const k = idIndex.get(tr.dataset.id);
+    if (k !== undefined) { select(k); const p = new Float32Array(3); posAt(els[k], simT, p, 0); camera.position.set(p[0] * 2.6, p[1] * 2.6, p[2] * 2.6); }
+  });
+}
+
+$("play").onclick = () => { playing = !playing; $("play").textContent = playing ? "Pause" : "Play"; $("play").setAttribute("aria-pressed", playing); };
+$("speed").onchange = e => { speed = +e.target.value; };
+
+fetch("data.json").then(r => r.json()).then(d => {
+  D = d; D.objects.id.forEach((id, k) => idIndex.set(id, k));
+  if (matchMedia("(prefers-reduced-motion: reduce)").matches) { speed = 10; $("speed").value = "10"; }
+  initScene(); showTab("fleet");
+}).catch(err => { $("loading").textContent = "Could not load orbit data: " + err.message; });
+</script>

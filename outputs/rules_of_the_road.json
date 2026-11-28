@@ -1,0 +1,74 @@
+{
+ "rules": [
+  {
+   "rule": "Plan early, burn small",
+   "why": "The same miss distance costs far less fuel with more warning.",
+   "evidence": {
+    "median_dv_mm_s_at_0.25_orbits": 394.7,
+    "median_dv_mm_s_at_0.5_orbits": 143.6,
+    "median_dv_mm_s_at_0.75_orbits": 97.7,
+    "median_dv_mm_s_at_1.0_orbits": 94.9,
+    "median_dv_mm_s_at_1.5_orbits": 62.1
+   }
+  },
+  {
+   "rule": "Solar-powered craft get warned first",
+   "why": "Low-thrust solar-electric craft cannot finish a burn on short notice; fusion craft can.",
+   "evidence": {
+    "share_of_burns_feasible_by_lead_orbits": {
+     "fusion": {
+      "0.25": 0.547,
+      "0.5": 1.0,
+      "0.75": 1.0,
+      "1.0": 1.0,
+      "1.5": 1.0
+     },
+     "solar": {
+      "0.25": 0.039,
+      "0.5": 0.638,
+      "0.75": 0.918,
+      "1.0": 0.933,
+      "1.5": 1.0
+     }
+    }
+   }
+  },
+  {
+   "rule": "Whoever can move more cheaply moves",
+   "why": "In satellite-vs-satellite encounters, assigning the burn to the cheaper party saves propellant.",
+   "evidence": {
+    "active_active_encounters_planned": 141,
+    "burns_given_to_the_other_satellite": 66,
+    "median_propellant_saving_when_swapped": 0.5345582346930485
+   }
+  },
+  {
+   "rule": "First, do no harm",
+   "why": "A dodge must be re-checked against everything in orbit before it is executed.",
+   "evidence": {
+    "first_choice_dodges_that_created_new_risk": 810,
+    "share": 0.163,
+    "pass_rate_after_fallbacks": 0.9986
+   }
+  },
+  {
+   "rule": "Derelicts cannot dodge, so derelicts get removed",
+   "why": "Encounters between dead objects are unmanaged risk; only removal or nudging helps.",
+   "evidence": {
+    "high_risk_encounters_with_no_active_party_per_2h": 2407
+   }
+  },
+  {
+   "rule": "What cannot be tracked cannot be dodged",
+   "why": "Small fragments dominate long-term losses; prevent breakups instead of reacting to them.",
+   "evidence": {
+    "satellites_lost_over_10y_to_one_breakup_untrackable": 580,
+    "same_from_trackable_fragments_with_avoidance": 0.04
+   }
+  }
+ ],
+ "thrust_accel_m_s2": {
+  "fusion": 0.0028552053963381992,
+  "solar": 0.0005506467550080812
+ }
+}

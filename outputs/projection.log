@@ -1,0 +1,55 @@
+early failure hazard 0.0113/yr, 8 seeds x 6 scenarios
+  run 1/48: Business as usual seed 0 -> 2216
+  run 2/48: Business as usual seed 2 -> 2216
+  run 3/48: Business as usual seed 1 -> 2216
+  run 4/48: Business as usual seed 3 -> 2216
+  run 5/48: Business as usual seed 5 -> 2216
+  run 6/48: Business as usual seed 4 -> 2216
+  run 7/48: Business as usual seed 7 -> 2215
+  run 8/48: Business as usual seed 6 -> 2216
+  run 9/48: AI collision avoidance seed 0 -> 2222
+  run 10/48: AI collision avoidance seed 1 -> 2222
+  run 11/48: AI collision avoidance seed 2 -> 2223
+  run 12/48: AI collision avoidance seed 3 -> 2223
+  run 13/48: AI collision avoidance seed 4 -> 2222
+  run 14/48: AI collision avoidance seed 5 -> 2223
+  run 15/48: AI collision avoidance seed 6 -> 2222
+  run 16/48: + end-of-life disposal seed 0 -> 2224
+  run 17/48: + end-of-life disposal seed 1 -> 2224
+  run 18/48: AI collision avoidance seed 7 -> 2223
+  run 19/48: + end-of-life disposal seed 2 -> 2224
+  run 20/48: + end-of-life disposal seed 3 -> 2224
+  run 21/48: + end-of-life disposal seed 4 -> 2224
+  run 22/48: + end-of-life disposal seed 5 -> 2224
+  run 23/48: + end-of-life disposal seed 6 -> 2224
+  run 24/48: Full plan (+ADR, sensing) seed 0 -> 2224
+  run 25/48: Full plan (+ADR, sensing) seed 1 -> 2224
+  run 26/48: + end-of-life disposal seed 7 -> 2224
+  run 27/48: Full plan (+ADR, sensing) seed 2 -> 2224
+  run 28/48: Full plan (+ADR, sensing) seed 3 -> 2224
+  run 29/48: Full plan (+ADR, sensing) seed 4 -> 2224
+  run 30/48: Full plan (+ADR, sensing) seed 5 -> 2224
+  run 31/48: Full plan (+ADR, sensing) seed 6 -> 2224
+  run 32/48: Full plan (+ADR, sensing) seed 7 -> 2224
+  run 33/48: Full plan + laser sweeping seed 0 -> 2224
+  run 34/48: Full plan + laser sweeping seed 1 -> 2224
+  run 35/48: Full plan + laser sweeping seed 2 -> 2224
+  run 36/48: Full plan + laser sweeping seed 3 -> 2224
+  run 37/48: Full plan + laser sweeping seed 4 -> 2224
+  run 38/48: Full plan + laser sweeping seed 5 -> 2224
+  run 39/48: Full plan + laser sweeping seed 6 -> 2224
+  run 40/48: Full plan + sweeping 25%/yr seed 0 -> 2224
+  run 41/48: Full plan + laser sweeping seed 7 -> 2224
+  run 42/48: Full plan + sweeping 25%/yr seed 1 -> 2224
+  run 43/48: Full plan + sweeping 25%/yr seed 2 -> 2224
+  run 44/48: Full plan + sweeping 25%/yr seed 3 -> 2224
+  run 45/48: Full plan + sweeping 25%/yr seed 4 -> 2224
+  run 46/48: Full plan + sweeping 25%/yr seed 5 -> 2224
+  run 47/48: Full plan + sweeping 25%/yr seed 6 -> 2224
+  run 48/48: Full plan + sweeping 25%/yr seed 7 -> 2224
+Business as usual              debris 2209    4448537 [4272964-4690469]  active lost by 2209   4258
+AI collision avoidance         debris 2209    1882946 [1765425-1976297]  active lost by 2209    572
++ end-of-life disposal         debris 2209    1259432 [1206843-1312104]  active lost by 2209    452
+Full plan (+ADR, sensing)      debris 2209     902894 [872638-940523]  active lost by 2209    126
+Full plan + laser sweeping     debris 2209     494986 [479363-522682]  active lost by 2209    140
+Full plan + sweeping 25%/yr    debris 2209     243901 [235880-252449]  active lost by 2209    134

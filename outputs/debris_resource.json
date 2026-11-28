@@ -1,0 +1,32 @@
+{
+ "derelict_objects_leo": 231749,
+ "derelict_mass_leo_t": 60844.566620000005,
+ "dead_satellite_share_of_mass": 0.9854476974825068,
+ "top1000_targets_mass_t": 4092.5305300000005,
+ "per_mission_mass_t_mean": 20.880257806122447,
+ "materials_top1000_t": {
+  "aluminium alloys": 1637.0,
+  "carbon-fibre composites": 613.9,
+  "titanium": 204.6,
+  "steel": 204.6,
+  "copper (harness, motors)": 204.6,
+  "solar cells (GaAs, germanium)": 204.6,
+  "electronics (gold, silver, rare earths)": 409.3,
+  "other (residual propellant, insulation)": 613.9
+ },
+ "materials_all_derelicts_t": {
+  "aluminium alloys": 24337.8,
+  "carbon-fibre composites": 9126.7,
+  "titanium": 3042.2,
+  "steel": 3042.2,
+  "copper (harness, motors)": 3042.2,
+  "solar cells (GaAs, germanium)": 3042.2,
+  "electronics (gold, silver, rare earths)": 6084.5,
+  "other (residual propellant, insulation)": 9126.7
+ },
+ "launch_energy_already_in_orbit_top1000_GWh": 39.192682872632936,
+ "launch_energy_already_in_orbit_all_GWh": 587.2124417012958,
+ "foundry_melt_energy_top1000_GWh": 1.3641768433333334,
+ "note": "Material split is an assumed typical satellite bill of materials; masses are from the data.",
+ "energy_ratio_launch_vs_melt": 28.729913620925096
+}

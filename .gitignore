@@ -1,0 +1,16 @@
+# original dataset and the organisers' document (not redistributed)
+satellites.xlsx
+*.pdf
+data/
+
+# large, regenerable screening outputs (src/02_conjunction_screen.py)
+outputs/conjunctions.csv
+outputs/conjunctions_24h.csv
+outputs/projection_runs.csv
+
+# environment and caches
+.venv/
+__pycache__/
+*.pyc
+~$*
+_tmp.docx

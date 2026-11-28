@@ -1,0 +1,24 @@
+surrogate: 1200000 samples, 69 classes used
+C:\Users\laksh\AppData\Local\Packages\PythonSoftwareFoundation.Python.3.11_qbz5n2kfra8p0\LocalCache\local-packages\Python311\site-packages\sklearn\neural_network\_multilayer_perceptron.py:785: ConvergenceWarning: Stochastic Optimizer: Maximum iterations (40) reached and the optimization hasn't converged yet.
+  warnings.warn(
+{
+ "train_samples": 1020000,
+ "test_samples": 180000,
+ "classes": 69,
+ "top1_accuracy": 0.7839722222222222,
+ "top1_valid_share": 0.9914388888888889,
+ "top1_dv_vs_optimal_median": 1.0,
+ "top1_dv_vs_optimal_p90": 1.0053399707070763,
+ "top1_excess_dv_mm_s_p90": 1.0302271532746499,
+ "top3_valid_share": 0.9977555555555555,
+ "top3_dv_vs_optimal_median": 1.0,
+ "top3_dv_vs_optimal_p90": 1.0,
+ "top3_excess_dv_mm_s_p90": 0.0,
+ "top5_valid_share": 0.9987444444444444,
+ "top5_dv_vs_optimal_median": 1.0,
+ "top5_dv_vs_optimal_p90": 1.0,
+ "top5_excess_dv_mm_s_p90": 0.0,
+ "optimal_dv_mm_s_median": 182.08139902794508,
+ "note": "Deploy: evaluate the network's top-3 candidates with solve_dv physics and take the cheapest; every candidate is exact, so the safe distance is always reached."
+}
+onnx vs sklearn max diff 4.351139068603516e-06

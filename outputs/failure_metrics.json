@@ -1,0 +1,71 @@
+{
+ "auc": 0.7958181165338258,
+ "auc_age_only_baseline": 0.7712246505420666,
+ "brier": 0.03531046104847091,
+ "brier_climatology": 0.05065440169956987,
+ "n_train": 92024,
+ "early_failure_rate": 0.05351864730939755,
+ "calibration_deciles": [
+  {
+   "pred": 0.0011197720859247595,
+   "obs": 0.0
+  },
+  {
+   "pred": 0.004235834670023076,
+   "obs": 0.004134479382004135
+  },
+  {
+   "pred": 0.011224991727499006,
+   "obs": 0.01227993914366442
+  },
+  {
+   "pred": 0.019915360396487922,
+   "obs": 0.024013908508095188
+  },
+  {
+   "pred": 0.029554891386716634,
+   "obs": 0.038687241903933925
+  },
+  {
+   "pred": 0.03930315814115375,
+   "obs": 0.04422951532275592
+  },
+  {
+   "pred": 0.04864127561359576,
+   "obs": 0.05346082799087254
+  },
+  {
+   "pred": 0.05859369955113393,
+   "obs": 0.05661812649424038
+  },
+  {
+   "pred": 0.07286978103215049,
+   "obs": 0.07128885024994566
+  },
+  {
+   "pred": 0.249741477255165,
+   "obs": 0.2304683255460176
+  }
+ ],
+ "feature_importance_gain": {
+  "age_frac": 0.6551,
+  "age_yr": 0.152,
+  "lifespan_years": 0.0468,
+  "altitude_km": 0.0439,
+  "origin_fail_rate": 0.0258,
+  "orbit_life_log10": 0.0234,
+  "inclination_deg": 0.0169,
+  "log_mass": 0.016,
+  "debris_density": 0.0106,
+  "intact_density": 0.0079,
+  "purpose_scientific": 0.0003,
+  "purpose_observation": 0.0003,
+  "size_medium": 0.0003,
+  "purpose_communications": 0.0002,
+  "purpose_weather": 0.0002,
+  "purpose_intel": 0.0002,
+  "size_large": 0.0001,
+  "size_small": 0.0001,
+  "purpose_navigation": 0.0
+ }
+}

@@ -1,0 +1,10 @@
+{
+ "candidates": 43300,
+ "share_of_risk_top_100": 0.016814969261122904,
+ "share_of_risk_top_1000": 0.11747883896990988,
+ "objects_for_50pct_risk": 5805,
+ "imminent_passive_conjunctions": 2407,
+ "missions_for_top_1000": 196,
+ "mean_targets_per_mission": 5.1020408163265305,
+ "mass_removed_top_1000_t": 4092.5305300000005
+}

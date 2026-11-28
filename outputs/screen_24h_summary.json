@@ -1,0 +1,12 @@
+{
+ "window_h": 24,
+ "close_passes_under_5km": 3471005,
+ "expected_active_collisions_per_year": 204.705658267691,
+ "expected_collisions_all_per_year": 252.82078100067716,
+ "actionable_per_day_pc_ge_1e6": 58185,
+ "actionable_per_day_pc_ge_1e4": 551,
+ "risk_share_caught_1e6": 0.9092696853868576,
+ "risk_share_caught_1e4": 0.3513717321651073,
+ "per_hour_actionable_mean": 2424.375,
+ "per_hour_actionable_max": 2564
+}

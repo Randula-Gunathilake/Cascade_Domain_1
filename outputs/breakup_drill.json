@@ -1,0 +1,61 @@
+{
+ "parent": {
+  "id": "SAT-208084",
+  "mass_kg": 6218.2,
+  "altitude_km": 810.0,
+  "inclination_deg": 65.12,
+  "cleanup_rank": 1
+ },
+ "fragments_10cm": 3593,
+ "fragments_reentering_immediately": 177,
+ "fragments_1_10cm_untrackable": 180700,
+ "cloud_altitude_range_km": [
+  332.3829128437594,
+  1499.7313543295038
+ ],
+ "passes_under_10km_6h": 29559,
+ "threats_pc_ge_1e6": 294,
+ "satellites_threatened": 248,
+ "dodged": 238,
+ "too_soon_to_dodge": 35,
+ "not_dodged_other": 21,
+ "median_dv_ms": 0.2070759756258463,
+ "screen_seconds": 638.3,
+ "plan_seconds": 0.5,
+ "expected_collisions_6h_if_nobody_moves": 0.001031275302996086,
+ "timeline": [
+  {
+   "hour": 1,
+   "threats": 45,
+   "dodged": 0
+  },
+  {
+   "hour": 2,
+   "threats": 98,
+   "dodged": 45
+  },
+  {
+   "hour": 3,
+   "threats": 145,
+   "dodged": 89
+  },
+  {
+   "hour": 4,
+   "threats": 198,
+   "dodged": 142
+  },
+  {
+   "hour": 6,
+   "threats": 294,
+   "dodged": 238
+  }
+ ],
+ "detect_delay_min": 20.0,
+ "long_term": {
+  "years": 10,
+  "active_losses_from_10cm_fragments_with_avoidance": 0.04384801689237139,
+  "active_losses_from_untrackable_1_10cm": 579.869485688781,
+  "active_losses_total": 579.9133337056734,
+  "note": "1-10 cm fragments cannot be tracked or dodged; they dominate the long-term toll. Removing the derelict beforehand costs one servicer sortie."
+ }
+}
