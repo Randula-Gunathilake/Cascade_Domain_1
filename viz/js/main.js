@@ -154,10 +154,11 @@ function buildLegend() {
   let html = "";
   if (m === 0) html = items(["active satellite", "dead satellite", "debris fragment"], PALETTE.status);
   if (m === 1) html = items(BANDS, PALETTE.band);
-  if (m === 2) html = items(["small (< 10 cm .. 200 kg)", "medium", "large (> 1 m)"], PALETTE.size);
+  if (m === 2) html = items(["small (fragments)", "medium", "large (over 1 m)"], PALETTE.size);
   if (m === 3) html = `<div>Active satellites: annual P(destroyed)</div><div class="grad"></div><div style="display:flex;justify-content:space-between" class="mono"><span>1e-7</span><span>1e-4</span><span>1e-1</span></div><div class="muted">grey = not active</div>`;
   if (m === 4) html = items(["untracked (lost)", "tracked"], PALETTE.tracking);
-  html += `<div class="item" style="margin-top:4px"><span class="sw" style="background:#fff;box-shadow:0 0 6px #38bdf8"></span>selected object</div>`;
+  html += `<div class="item"><span class="sw" style="background:#fff;box-shadow:0 0 6px #38bdf8"></span>selected object</div>`;
+  html += `<div class="legend-hint">Click a dot to select it. Drag to rotate, scroll to zoom.</div>`;
   el.innerHTML = html;
 }
 
@@ -173,7 +174,7 @@ function chipRow(el, names, colors, uniform) {
 
 function wireViewControls() {
   const vc = $("#view-controls");
-  const setVC = (collapsed) => { vc.classList.toggle("collapsed", collapsed); $("#vc-arrow").textContent = collapsed ? "▸ show" : "▾ hide"; };
+  const setVC = (collapsed) => { vc.classList.toggle("collapsed", collapsed); $("#vc-toggle").classList.toggle("on", !collapsed); };
   $("#vc-toggle").onclick = () => setVC(!vc.classList.contains("collapsed"));
   if (root.clientWidth < 900) setVC(true);
   chipRow($("#filter-band"), BANDS, PALETTE.band, "uBandMask");
@@ -182,9 +183,9 @@ function wireViewControls() {
   $("#color-mode").onchange = (e) => { cloud.uniforms.uColorMode.value = +e.target.value; buildLegend(); };
   $("#filter-tracked").onchange = (e) => { cloud.uniforms.uTrackedMode.value = +e.target.value; };
   $("#density").oninput = (e) => { cloud.setFraction(+e.target.value); $("#density-v").textContent = Math.round(e.target.value * 100) + "%"; };
-  $("#exag").oninput = (e) => { app.exag = +e.target.value; cloud.uniforms.uExag.value = app.exag; $("#exag-v").textContent = app.exag + "×"; buildShells(); rebuildSelection3D(); launchView.rebuild(app.exag); };
+  $("#exag").oninput = (e) => { app.exag = +e.target.value; cloud.uniforms.uExag.value = app.exag; $("#exag-v").textContent = app.exag + "x"; buildShells(); rebuildSelection3D(); launchView.rebuild(app.exag); };
   $("#psize").oninput = (e) => { cloud.uniforms.uPointSize.value = +e.target.value; };
-  $("#umag").oninput = (e) => { app.umag = +e.target.value; $("#umag-v").textContent = app.umag + "×"; rebuildSelection3D(); };
+  $("#umag").oninput = (e) => { app.umag = +e.target.value; $("#umag-v").textContent = app.umag + "x"; rebuildSelection3D(); };
   $$("#layerbar .layer").forEach((b) => (b.onclick = () => { app.layers[b.dataset.layer] = !app.layers[b.dataset.layer]; applyLayers(); }));
   $("#btn-clean").onclick = () => {
     const clean = !app.cleanView;
@@ -192,13 +193,13 @@ function wireViewControls() {
     Object.assign(app.layers, clean
       ? { objects: true, focus: true, orbit: true, uncert: false, conj: false, shells: false, labels: true }
       : { objects: true, focus: true, orbit: true, uncert: true, conj: true, shells: true, labels: true });
-    $("#btn-clean").textContent = clean ? "↺ Details" : "✨ Clean";
+    $("#btn-clean").textContent = clean ? "Show details" : "Clean view";
     applyLayers();
   };
   $("#show-j2").onchange = (e) => { app.useJ2 = e.target.checked; cloud.uniforms.uJ2.value = app.useJ2 ? 1 : 0; rebuildSelection3D(); };
-  $("#btn-play").onclick = () => { app.playing = !app.playing; $("#btn-play").textContent = app.playing ? "❚❚" : "▶"; };
+  $("#btn-play").onclick = () => { app.playing = !app.playing; $("#btn-play").textContent = app.playing ? "Pause" : "Play"; };
   $("#btn-epoch").onclick = () => { app.simT = 0; };
-  $("#speed").oninput = (e) => { app.speed = SPEEDS[+e.target.value]; $("#speed-v").textContent = app.speed + "×"; };
+  $("#speed").oninput = (e) => { app.speed = SPEEDS[+e.target.value]; $("#speed-v").textContent = app.speed + "x"; };
   $("#scrub").oninput = (e) => { app.simT = +e.target.value * 3600; };
   $("#btn-focus").onclick = () => { app.follow = !app.follow; $("#btn-focus").classList.toggle("on", app.follow); if (app.follow && app.state.selected !== null) flyTo(selectedScenePos(), 1.2); };
   $("#btn-earth").onclick = () => { app.follow = false; $("#btn-focus").classList.remove("on"); flyCamera(new THREE.Vector3(28, 18, 42), new THREE.Vector3()); };
@@ -210,9 +211,9 @@ function wireViewControls() {
   $("#lv-play").onclick = () => {
     if (launchView.u >= 1) launchView.u = 0;
     launchView.playing = !launchView.playing;
-    $("#lv-play").textContent = launchView.playing ? "❚❚" : "▶";
+    $("#lv-play").textContent = launchView.playing ? "Pause" : "Play";
   };
-  $("#lv-restart").onclick = () => { launchView.u = 0; launchView.playing = true; $("#lv-play").textContent = "❚❚"; };
+  $("#lv-restart").onclick = () => { launchView.u = 0; launchView.playing = true; $("#lv-play").textContent = "Pause"; };
   $("#lv-speed").onchange = (e) => { launchView.speed = +e.target.value; };
   $("#lv-follow").onchange = (e) => { app.launchFollow = e.target.checked; };
   $("#lv-exit").onclick = () => exitLaunch();
@@ -269,15 +270,15 @@ app.enterLaunch = (res, autoplay = true) => {
   document.body.classList.add("launch-mode");
   $("#launch-bar").classList.remove("hidden");
   $("#sideview-wrap").classList.remove("hidden");
-  $("#launch-title").textContent = ` ${res.site.name} → ${res.target.name} (${Math.round(res.target.alt).toLocaleString()} km, ${res.target.inc}°)`;
+  $("#launch-title").textContent = `${res.site.name} to ${res.target.name} (${Math.round(res.target.alt).toLocaleString()} km, ${res.target.inc}°)`;
   resize();
   app.playing = false;
-  $("#btn-play").textContent = "▶";
+  $("#btn-play").textContent = "Play";
   app.follow = false;
   launchView.load(res, app.exag);
   launchView.setActive(true);
   launchView.playing = autoplay;
-  $("#lv-play").textContent = autoplay ? "❚❚" : "▶";
+  $("#lv-play").textContent = autoplay ? "Pause" : "Play";
   sideView.load(res, launchView);
   setVis([selGroup, uncGroup, conjGroup], false);
   app.launchFollow = $("#lv-follow").checked;
@@ -344,8 +345,8 @@ function buildSelectionModel(opts = {}) {
   div.className = "label3d sel";
   const id = info?.id || "SAT-" + String(app.state.selected + 1).padStart(6, "0");
   const st = ["active", "dead", "debris"][d.status];
-  const alt = info ? ` · ${Math.round(info.elements.alt_km).toLocaleString()} km` : "";
-  div.innerHTML = `<b>${id}</b> · ${st}${shielded ? " · 🛡 shielded" : ""}${alt}`;
+  const alt = info ? `<span>${Math.round(info.elements.alt_km).toLocaleString()} km</span>` : "";
+  div.innerHTML = `<b>${id}</b><span>${st[0].toUpperCase() + st.slice(1)}</span>${shielded ? "<span>Shield fitted</span>" : ""}${alt}`;
   const nameTag = new CSS2DObject(div);
   selModel.add(nameTag);
   $("#pick-hint")?.classList.add("hidden");
@@ -353,7 +354,7 @@ function buildSelectionModel(opts = {}) {
     tug = makeTug();
     tug.userData.t0 = performance.now();
     selGroup.add(tug);
-    const tl = label("ADR servicer: capture whole → controlled re-entry", "label3d small");
+    const tl = label("Removal tug: captures it whole, then controlled re-entry", "label3d small");
     tug.add(tl);
     tl.position.set(0, 1.2, 0);
   }
@@ -361,8 +362,8 @@ function buildSelectionModel(opts = {}) {
   applyLayers();
   // labelled close-up in the Object tab
   const kind = mass > 50000 ? "station" : ["active", "dead", "debris"][d.status];
-  closeUp.set(kind, { shielded, caption: kind === "active" ? (shielded ? "Active satellite · shield kit fitted" : "Active satellite")
-    : kind === "dead" ? "Dead satellite · removal candidate" : kind === "station" ? "Dead station-class object" : "Debris fragment" });
+  closeUp.set(kind, { shielded, caption: kind === "active" ? (shielded ? "Active satellite with shield kit" : "Active satellite")
+    : kind === "dead" ? "Dead satellite, removal candidate" : kind === "station" ? "Dead station-class object" : "Debris fragment" });
 }
 
 let _glow = null;
@@ -435,7 +436,7 @@ function rebuildSelection3D() {
     ell.matrixAutoUpdate = false;
     ell.matrix.copy(T.multiply(m).multiply(S));
     uncGroup.add(ell);
-    const l = label(`where it could be in ${s.t_h.toFixed(0)} h (±${(s.sigma_rtn_km[1] * 3000).toFixed(0)} m, shown ×${app.umag})`, "label3d small");
+    const l = label(`Where it could be in ${s.t_h.toFixed(0)} h (±${(s.sigma_rtn_km[1] * 3000).toFixed(0)} m, drawn ${app.umag}x larger)`, "label3d small");
     l.position.copy(c);
     uncGroup.add(l);
   });
@@ -453,7 +454,7 @@ function rebuildSelection3D() {
     dot.userData.screen = 5;
     conjGroup.add(dot);
     if (k < 1) {
-      const l = label(`⚠ closest call: +${c.tca_h.toFixed(1)} h · ${c.miss_km < 1 ? (c.miss_km * 1000).toFixed(0) + " m" : c.miss_km.toFixed(1) + " km"} · ${c.action.replace("_", " ").toLowerCase()}`, "label3d conj");
+      const l = label(`Closest call in ${c.tca_h.toFixed(1)} h: ${c.miss_km < 1 ? (c.miss_km * 1000).toFixed(0) + " m" : c.miss_km.toFixed(1) + " km"}, ${c.action.replace("_", " ").toLowerCase()}`, "label3d conj");
       l.position.copy(po);
       conjGroup.add(l);
     }
@@ -507,9 +508,10 @@ app.select = async (ident, opts = {}) => {
 
 app.focusConjunction = (c) => {
   app.playing = false;
-  $("#btn-play").textContent = "▶";
+  $("#btn-play").textContent = "Play";
   app.simT = c.tca_h * 3600;
   app.follow = false;
+  $("#btn-play").textContent = "Play";
   const pt = toScene(c.pos_target, app.exag);
   flyTo(pt, 0.25 + Math.min(1.5, c.miss_km * KM * app.umag * 6));
 };
@@ -580,11 +582,11 @@ async function recompute() {
   setStale(new Set());
   const status = (s) => ($("#run-status").textContent = s);
   try {
-    status("PyTorch: fleet risk · CAM Monte-Carlo · ADR ranking…");
+    status("PyTorch: fleet risk, avoidance Monte-Carlo, removal ranking");
     let t = performance.now();
     app.state.env = await api.environment(params);
     applyEnvironment();
-    status(`risk ${((performance.now() - t) / 1000).toFixed(1)} s · cascade model + autograd optimisation…`);
+    status(`Risk done in ${((performance.now() - t) / 1000).toFixed(1)} s. Running cascade model and autograd optimisation`);
     const jobs = [];
     if (app.state.selected !== null) jobs.push(app.select(app.state.selected));
     app.state.proj = null;
@@ -594,7 +596,7 @@ async function recompute() {
     jobs.push(proj);
     if (app.state.enc.result) jobs.push(app.runEncounter());
     await Promise.all(jobs);
-    status(`done · cascade ${((performance.now() - t) / 1000).toFixed(1)} s`);
+    status(`Done. Cascade model took ${((performance.now() - t) / 1000).toFixed(1)} s.`);
   } catch (e) {
     status("error: " + e.message);
   }
@@ -638,7 +640,7 @@ function frame(now) {
     lst = launchView.update(dt, camera, root.clientHeight || 800);
     if (lst) {
       app.simT = lst.absT;
-      if (!launchView.playing) $("#lv-play").textContent = "▶";
+      if (!launchView.playing) $("#lv-play").textContent = "Play";
     }
   }
   if (cloud) cloud.uniforms.uTime.value = app.simT;
@@ -721,7 +723,7 @@ async function boot() {
   requestAnimationFrame(frame);
   const live = await api.init();
   const badge = $("#engine-badge");
-  badge.textContent = live ? "● PyTorch engine live" : "● offline (precomputed)";
+  badge.textContent = live ? "PyTorch engine live" : "Offline, precomputed results";
   badge.className = "badge " + (live ? "live" : "offline");
   const schema = await api.schema();
   if (!schema) { $("#loading-text").textContent = "No server and no precomputed data. Run: python server.py"; return; }

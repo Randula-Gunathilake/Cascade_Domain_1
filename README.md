@@ -26,11 +26,11 @@ If the server is not running, any static web server on `viz/` shows the precompu
 
 ```
 satellites.csv                  ISO catalogue (given)
-run_simulation.py               batch run -> results/REPORT.md, results/figures/, viz/data/
+run_simulation.py               batch run: writes results/REPORT.md, results/figures/, viz/data/
 server.py                       viewer + JSON API (standard library HTTP server)
 sim/
   config.py                     ALL parameters: ranges, help text, which outputs they affect
-  data.py                       CSV -> orbital elements, sizes, hard-body radii, dataset findings
+  data.py                       CSV to orbital elements, sizes, hard-body radii, dataset findings
   orbits.py                     PyTorch propagators: Kepler+J2+drag (batched), RK4 full force model
   uncertainty.py                covariance growth model, Monte-Carlo via autograd Jacobian
   conjunction.py                screening of one satellite vs the catalogue, Pc in the B-plane
@@ -62,9 +62,9 @@ results/                        generated report and figures
   satellite and its orbit. The Object tab opens with a labelled 3-D close-up of the satellite and what each part does.
 - **Left panel:** all simulation parameters. Each one lists the results it changes; changed results
   get a yellow dot until you press **Recompute**. **Baseline** switches all solution levers off.
-- **Right panel:** Overview · Object · Risk · Future (cascade) · Encounter lab · Removal (ADR targets) · 🚀 Launch.
-- **🚀 Launch:** pick a destination (LEO, SSO, MEO, GEO, graveyard) and a launch site. PyTorch scans every launch
-  slot against the tracked catalogue, flies ascent → parking orbit → transfer → final orbit, and reports the
+- **Right panel:** Overview, Object, Risk, Future (cascade), Encounter lab, Removal (ADR targets) and Launch.
+- **Launch:** pick a destination (LEO, SSO, MEO, GEO, graveyard) and a launch site. PyTorch scans every launch
+  slot against the tracked catalogue, flies the ascent, parking orbit, transfer and final orbit, and reports the
   survival % per phase and per band. The globe switches to a launch view (rocket, trajectory, burns) with a live
   **side view** of every band underneath. Click or drag in the side view to scrub through the flight.
 

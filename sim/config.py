@@ -106,7 +106,7 @@ PARAM_SCHEMA: list[dict[str, Any]] = [
          kind="log", default=0.03, min=0.003, max=1.0, step=0.1, unit="x NASA SBM",
          help="Effective share of the NASA breakup-model fragment count that ends up as long-lived lethal debris "
               "(glancing hits, short-lived eccentric fragments). 1.0 = raw model, which makes the CSV catalogue "
-              "run away within a year - inconsistent with the scenario. See docs/ASSUMPTIONS.md (A-30).",
+              "run away within a year, which is inconsistent with the scenario. See docs/ASSUMPTIONS.md (A-30).",
          affects=["kessler"]),
     dict(key="vuln_threshold", group="Debris environment", label="'Vulnerable' if P(loss)/yr >",
          kind="log", default=5e-3, min=1e-5, max=1e-1, step=0.25, unit="per year",

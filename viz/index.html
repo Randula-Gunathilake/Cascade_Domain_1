@@ -20,21 +20,20 @@
 <body>
   <header id="topbar">
     <div class="brand">
-      <span class="logo">◎</span>
       <div>
-        <div class="title">JUNK JAM <span class="muted">· orbital debris simulator</span></div>
-        <div class="subtitle">ISO Domain I · Challenge I · 99 AR (2199)</div>
+        <div class="title">JUNK JAM <span class="muted">Orbital debris simulator</span></div>
+        <div class="subtitle">ISO Domain I, Challenge I, 99 AR (2199)</div>
       </div>
     </div>
     <div class="clock">
-      <span id="engine-badge" class="badge">connecting…</span>
+      <span id="engine-badge" class="badge">Connecting</span>
       <span id="sim-clock" class="mono">2199-01-01 00:00:00 UTC</span>
       <span id="sim-offset" class="mono muted">T+0.0 h</span>
     </div>
     <div class="top-actions">
-      <button id="btn-toggle-left" class="ghost" title="Show / hide parameters">⚙ Parameters</button>
-      <button id="btn-toggle-right" class="ghost" title="Show / hide results">▤ Results</button>
-      <button id="btn-help" class="ghost" title="How to use">? Guide</button>
+      <button id="btn-toggle-left" class="ghost" title="Show or hide the parameters panel">Parameters</button>
+      <button id="btn-toggle-right" class="ghost" title="Show or hide the results panel">Results</button>
+      <button id="btn-help" class="ghost" title="How to use the simulator">Guide</button>
     </div>
   </header>
 
@@ -43,11 +42,11 @@
     <aside id="left" class="panel">
       <div class="panel-head">
         <h2>Simulation parameters</h2>
-        <p class="hint">Every slider feeds the PyTorch model. Chips show which results it changes; changed results get a
+        <p class="hint">Every slider feeds the PyTorch model. Each one lists the results it affects; those results are marked
           <span class="stale-dot"></span> until you press <b>Recompute</b>.</p>
       </div>
       <div class="run-row">
-        <button id="btn-run" class="primary">▶ Recompute</button>
+        <button id="btn-run" class="primary">Recompute</button>
         <button id="btn-reset" class="ghost">Reset</button>
         <button id="btn-baseline" class="ghost" title="Switch all solution levers off">Baseline</button>
       </div>
@@ -61,18 +60,20 @@
       <div id="labels-root"></div>
 
       <div id="layerbar" class="overlay">
-        <button class="layer on" data-layer="objects" title="All catalogue objects (debris & satellites)">● Objects</button>
-        <button class="layer on" data-layer="focus" title="Fade everything except the selected satellite">◎ Focus</button>
-        <button class="layer on" data-layer="orbit" title="Orbit of the selected satellite">◯ Orbit</button>
-        <button class="layer on" data-layer="uncert" title="Monte-Carlo cloud: where it could be">☁ Uncertainty</button>
-        <button class="layer on" data-layer="conj" title="Top 5 close approaches">⚠ Approaches</button>
-        <button class="layer on" data-layer="shells" title="LEO / MEO / GEO / graveyard rings">◌ Bands</button>
-        <button class="layer on" data-layer="labels" title="Text labels in 3-D">Aa Labels</button>
-        <button id="btn-clean" class="ghost small" title="Only Earth, the selected satellite and its orbit">✨ Clean</button>
+        <button class="layer on" data-layer="objects" title="All catalogue objects (debris and satellites)">Objects</button>
+        <button class="layer on" data-layer="focus" title="Fade everything except the selected satellite">Focus</button>
+        <button class="layer on" data-layer="orbit" title="Orbit of the selected satellite">Orbit</button>
+        <button class="layer on" data-layer="uncert" title="Monte-Carlo cloud: where it could be">Uncertainty</button>
+        <button class="layer on" data-layer="conj" title="Top 5 close approaches">Approaches</button>
+        <button class="layer on" data-layer="shells" title="LEO, MEO, GEO and graveyard rings">Bands</button>
+        <button class="layer on" data-layer="labels" title="Text labels in 3D">Labels</button>
+        <span class="sep"></span>
+        <button id="btn-clean" class="ghost" title="Only Earth, the selected satellite and its orbit">Clean view</button>
+        <button id="vc-toggle" class="ghost" title="Filter and recolour the objects">Filters</button>
       </div>
 
       <div id="view-controls" class="overlay collapsed">
-        <div class="vc-head" id="vc-toggle"><span>Filters &amp; colours</span><span class="muted" id="vc-arrow">▸ show</span></div>
+        <div class="vc-head"><span>Filters and colours</span><span class="muted" id="vc-arrow"></span></div>
         <div class="vc-row">
           <label>Colour</label>
           <select id="color-mode">
@@ -95,9 +96,9 @@
           </select>
         </div>
         <div class="vc-row"><label>Objects shown</label><input id="density" type="range" min="0.02" max="1" step="0.01" value="0.2" /><span id="density-v" class="mono">20%</span></div>
-        <div class="vc-row"><label>LEO altitude ×</label><input id="exag" type="range" min="1" max="6" step="0.5" value="3" /><span id="exag-v" class="mono">3×</span></div>
+        <div class="vc-row"><label>LEO height scale</label><input id="exag" type="range" min="1" max="6" step="0.5" value="3" /><span id="exag-v" class="mono">3x</span></div>
         <div class="vc-row"><label>Point size</label><input id="psize" type="range" min="0.3" max="3" step="0.1" value="1" /></div>
-        <div class="vc-row"><label>Uncertainty ×</label><input id="umag" type="range" min="1" max="300" step="1" value="40" /><span id="umag-v" class="mono">40×</span></div>
+        <div class="vc-row"><label>Uncertainty scale</label><input id="umag" type="range" min="1" max="300" step="1" value="40" /><span id="umag-v" class="mono">40x</span></div>
         <div class="vc-row toggles">
           <label><input type="checkbox" id="show-j2" checked /> J2 drift (orbit precession)</label>
         </div>
@@ -106,35 +107,35 @@
       <div id="legend" class="overlay"></div>
 
       <div id="timebar" class="overlay">
-        <button id="btn-play" class="icon" title="Play / pause">❚❚</button>
-        <button id="btn-epoch" class="icon" title="Back to epoch">⏮</button>
+        <button id="btn-play" title="Play or pause the clock">Pause</button>
+        <button id="btn-epoch" class="ghost" title="Back to the epoch (T+0)">Reset time</button>
         <label>Speed</label>
         <input id="speed" type="range" min="0" max="5" step="1" value="2" />
-        <span id="speed-v" class="mono">60×</span>
+        <span id="speed-v" class="mono">60x</span>
         <input id="scrub" type="range" min="0" max="168" step="0.01" value="0" title="Time since epoch (h)" />
         <span class="mono muted" id="scrub-v">0 h</span>
-        <button id="btn-focus" class="ghost small" title="Follow the selected object">⌖ Follow</button>
-        <button id="btn-earth" class="ghost small" title="Back to whole-Earth view">🌍 Earth</button>
+        <button id="btn-focus" class="ghost" title="Keep the selected object centred">Follow</button>
+        <button id="btn-earth" class="ghost" title="Back to the whole-Earth view">Earth view</button>
       </div>
 
-      <div id="pick-hint" class="overlay hint">Click any dot to select it · drag to rotate · scroll to zoom</div>
+      <div id="pick-hint" class="overlay hint">Click any dot to select it. Drag to rotate, scroll to zoom.</div>
       <div id="lab-banner" class="overlay hidden">
-        <b>Encounter lab</b> · satellite frame · <span id="lab-scale"></span>
-        <button id="btn-lab-exit" class="ghost small">✕ Orbit view</button>
+        <b>Encounter lab</b><span class="muted">Satellite-centred frame, <span id="lab-scale"></span></span>
+        <button id="btn-lab-exit" class="small">Back to orbit view</button>
       </div>
       <div id="launch-bar" class="overlay hidden">
-        <b>🚀 Launch view</b><span id="launch-title" class="muted"></span>
-        <button id="lv-play" class="icon" title="Play / pause">❚❚</button>
-        <button id="lv-restart" class="icon" title="Restart from lift-off">⏮</button>
-        <label>Speed</label>
-        <select id="lv-speed"><option value="0.5">0.5×</option><option value="1" selected>1×</option><option value="2">2×</option><option value="4">4×</option></select>
-        <label class="chk"><input type="checkbox" id="lv-follow" checked /> follow</label>
-        <button id="lv-exit" class="ghost small">✕ Exit</button>
+        <b>Launch view</b><span id="launch-title" class="muted"></span>
+        <button id="lv-play" class="small" title="Play or pause the launch">Pause</button>
+        <button id="lv-restart" class="small ghost" title="Restart from lift-off">Restart</button>
+        <label class="muted">Speed</label>
+        <select id="lv-speed"><option value="0.5">0.5x</option><option value="1" selected>1x</option><option value="2">2x</option><option value="4">4x</option></select>
+        <label class="chk"><input type="checkbox" id="lv-follow" checked /> Follow</label>
+        <button id="lv-exit" class="small">Exit</button>
       </div>
       <div id="sideview-wrap" class="overlay hidden">
         <canvas id="sideview" title="Side view of the orbital bands. Click or drag to scrub the launch."></canvas>
       </div>
-      <div id="loading" class="overlay"><div class="spinner"></div><div id="loading-text">Loading catalogue…</div></div>
+      <div id="loading" class="overlay"><div class="spinner"></div><div id="loading-text">Loading catalogue</div></div>
     </main>
 
     <!-- ================= RIGHT: results ================= -->
@@ -146,7 +147,7 @@
         <button data-tab="future">Future<span class="stale-dot" data-for="kessler"></span></button>
         <button data-tab="encounter">Encounter lab<span class="stale-dot" data-for="playbook"></span></button>
         <button data-tab="adr">Removal<span class="stale-dot" data-for="adr"></span></button>
-        <button data-tab="launch">🚀 Launch</button>
+        <button data-tab="launch">Launch</button>
       </nav>
       <section id="tab-overview" class="tab active"></section>
       <section id="tab-object" class="tab"></section>
@@ -160,20 +161,21 @@
 
   <div id="help" class="modal hidden">
     <div class="modal-card">
-      <button class="close" id="help-close">✕</button>
+      <button class="close small" id="help-close">Close</button>
       <h2>How to use the simulator</h2>
       <ol>
-        <li><b>The globe</b> shows all 500,000 catalogued objects, propagated live on your GPU with Kepler + J2
-          (the same maths as the PyTorch engine). Colour, filter and thin them with the panel at the top-right of the globe.</li>
-        <li><b>Click a dot</b> (or pick a satellite in the results) to send it to the PyTorch engine: you get its orbit,
+        <li><b>The globe</b> shows all 500,000 catalogued objects, propagated live on your GPU with Kepler and J2
+          (the same maths as the PyTorch engine). Use the bar at the top left to choose what is shown, and
+          Filters and colours at the top right to filter and recolour.</li>
+        <li><b>Click a dot</b> (or pick a satellite in the results) to send it to the PyTorch engine. You get its orbit,
           the Monte-Carlo uncertainty cloud (magnified), and every close approach in the prediction horizon with the
           probability of collision and the playbook decision.</li>
-        <li><b>Left panel = inputs.</b> Physics, tracking quality, decision thresholds, the debris environment and the
-          five levers of our solution. Each slider lists the results it changes. Press <b>Recompute</b>.</li>
-        <li><b>Right panel = outputs.</b> Overview (headline numbers), Object, Risk (who is vulnerable and why), Future
-          (25-year cascade with vs without the solution), Encounter lab (small / medium / large debris response),
-          Removal (which dead objects to remove first), 🚀 Launch (plan and watch a launch through the debris).</li>
-        <li><b>🚀 Launch</b> scans launch times against the catalogue, flies the rocket to LEO / MEO / GEO / graveyard,
+        <li><b>The left panel holds the inputs:</b> physics, tracking quality, decision thresholds, the debris environment and the
+          five levers of our solution. Each slider lists the results it affects. Press <b>Recompute</b>.</li>
+        <li><b>The right panel holds the outputs:</b> Overview (headline numbers), Object, Risk (who is vulnerable and why), Future
+          (25-year cascade with and without the solution), Encounter lab (small, medium and large debris response),
+          Removal (which dead objects to remove first) and Launch (plan and watch a launch through the debris).</li>
+        <li><b>Launch</b> scans launch times against the catalogue, flies the rocket to LEO, MEO, GEO or the graveyard belt,
           and shows a live side view of every band it crosses with survival percentages.</li>
         <li><b>Baseline</b> switches every solution lever off so you can see business as usual.</li>
       </ol>

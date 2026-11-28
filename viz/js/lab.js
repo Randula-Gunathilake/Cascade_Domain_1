@@ -122,7 +122,7 @@ export class EncounterLab {
       return line(pts, 0xfacc15);
     };
     this.root.add(ell(r.geometry.miss_rtn_km));
-    const el = label(`2σ uncertainty (σ ≈ ${r.risk.sigma_b_m.toFixed(0)} m)`, "label3d small");
+    const el = label(`2σ uncertainty (σ about ${r.risk.sigma_b_m.toFixed(0)} m)`, "label3d small");
     el.position.copy(rtn(r.geometry.miss_rtn_km)).add(new THREE.Vector3(0, r.risk.sigma_b_m / 10 * 2 + 4, 0));
     this.root.add(el);
     if (r.burn) {
@@ -131,7 +131,7 @@ export class EncounterLab {
       if (disp.length() > 0.01) {
         const arr = new THREE.ArrowHelper(disp.clone().normalize(), new THREE.Vector3(), Math.min(disp.length(), 400), 0x2dd4bf, 6, 3);
         this.root.add(arr);
-        const bl2 = label(`burn ${r.burn.dv_ms * 1000 < 1000 ? (r.burn.dv_ms * 1000).toFixed(1) + " mm/s" : r.burn.dv_ms.toFixed(2) + " m/s"} → moves ${(disp.length() * 10).toFixed(0)} m by TCA`, "label3d conj");
+        const bl2 = label(`burn ${r.burn.dv_ms * 1000 < 1000 ? (r.burn.dv_ms * 1000).toFixed(1) + " mm/s" : r.burn.dv_ms.toFixed(2) + " m/s"}, moves ${(disp.length() * 10).toFixed(0)} m by closest approach`, "label3d conj");
         bl2.position.copy(disp.clone().normalize().multiplyScalar(Math.min(disp.length(), 400) + 8));
         this.root.add(bl2);
       }
@@ -140,9 +140,9 @@ export class EncounterLab {
     const col = res[which].debris.size_class === "large" ? 0x8b8f98 : 0xa8a29e;
     this.debris = res[which].debris.size_class === "large" ? makeSatellite({ dead: true }) : makeDebris(7, col);
     this.root.add(this.debris);
-    this.debrisLabel = label(`${r.debris.label} · ${r.geometry.vrel_kms.toFixed(1)} km/s`, "label3d conj");
+    this.debrisLabel = label(`${r.debris.label}, ${r.geometry.vrel_kms.toFixed(1)} km/s`, "label3d conj");
     this.root.add(this.debrisLabel);
-    const ml = label(`predicted miss ${r.geometry.miss_m.toFixed(0)} m${r.burn ? ` → ${r.risk.miss_after_m.toFixed(0)} m after burn` : ""}`, "label3d");
+    const ml = label(`predicted miss ${r.geometry.miss_m.toFixed(0)} m${r.burn ? `, ${r.risk.miss_after_m.toFixed(0)} m after the burn` : ""}`, "label3d");
     ml.position.copy(rtn(r.geometry.miss_rtn_km)).multiplyScalar(0.5).add(new THREE.Vector3(0, -6, 0));
     this.root.add(ml);
 
@@ -150,7 +150,7 @@ export class EncounterLab {
     this.camera.position.set(span * 0.9, span * 0.6, span * 1.1);
     this.controls.target.set(0, 0, 0);
     this.t0 = performance.now();
-    return `rings every 250 m · models enlarged · slowed ~3×`;
+    return "rings every 250 m, models enlarged, motion slowed 3x";
   }
 
   update(viewportH) {

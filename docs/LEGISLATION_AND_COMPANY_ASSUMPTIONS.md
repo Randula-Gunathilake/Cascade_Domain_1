@@ -20,7 +20,7 @@ enacts, and what we assume about the ~250 operators in `satellites.csv`.
 | **Outer Space Treaty, Art. IX** | "Due regard" for others; consult before potentially harmful activities. | Basis for mandatory conjunction-data sharing and manoeuvre coordination. |
 | **Liability Convention (1972)** | Absolute liability for damage on Earth; **fault-based** liability for damage in space. | Proving fault for a debris strike is nearly impossible today. ISO adds a presumption of fault for non-compliant objects (§3.5). |
 | **Registration Convention (1975)** | Objects launched must be registered. | ISO catalogue IDs (`SAT-xxxxxx`) are the 2199 registry. |
-| **IADC Debris Mitigation Guidelines** | 25-year post-mission LEO disposal; GEO re-orbit at least 235 km + 1000·Cr·A/m above GEO. | Our GEO "graveyard belt" (36,000–37,000 km in the CSV) follows this rule. |
+| **IADC Debris Mitigation Guidelines** | 25-year post-mission LEO disposal; GEO re-orbit at least 235 km + 1000·Cr·A/m above GEO. | Our GEO "graveyard belt" (36,000-37,000 km in the CSV) follows this rule. |
 | **ISO 24113 (space debris mitigation standard)** / **UN COPUOS Long-Term Sustainability Guidelines (2019)** | Technical mitigation requirements; voluntary best practice. | In 2199, ISO (the organisation) turns these into binding licence conditions. |
 | **FCC 5-year rule (US, 2022)**, **ESA Zero Debris approach** | Shorter LEO disposal deadline; aim for zero new debris. | Our proposed Act adopts a **5-year LEO disposal rule** (§3.1). |
 

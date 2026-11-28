@@ -49,7 +49,7 @@ SIZE_PLAYBOOK = {
     "medium": dict(
         range="10 cm - 1 m (fragments, cubesats, panels, smaller dead satellites)",
         threat="Always trackable with modern sensors; any hit is catastrophic for the satellite and creates new debris.",
-        primary=["Probability-of-collision screening 7 days ahead, Pc > threshold -> avoidance manoeuvre",
+        primary=["Probability-of-collision screening 7 days ahead; above the Pc threshold, perform an avoidance manoeuvre",
                  "Along-track burn 1 orbit or more before TCA (cheapest in delta-v)",
                  "Share maneuver plans through the ISO coordination hub so two satellites do not dodge into each other"],
         secondary=["If Pc is diluted (large covariance), task extra radar/optical passes before deciding",
@@ -62,7 +62,7 @@ SIZE_PLAYBOOK = {
                "this is the trigger of the Kessler cascade.",
         primary=["Use a 10x stricter Pc threshold (consequence-weighted) and a larger miss-distance margin",
                  "Put the dead object on the Active Debris Removal list ranked by criticality",
-                 "Capture whole (robotic arm/docking plate, net for tumbling objects) - never break it up",
+                 "Capture whole (robotic arm or docking plate, net for tumbling objects); never break it up",
                  "LEO: controlled re-entry over the South Pacific uninhabited area; GEO: boost to graveyard; MEO: disposal orbit"],
         secondary=["Detumble with eddy-current or contact-less methods before capture",
                    "For station-class masses: multiple tugs or in-orbit dismantling into controlled pieces"],

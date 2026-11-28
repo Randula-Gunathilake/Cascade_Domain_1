@@ -4,27 +4,27 @@ import { makeSatellite, makeDebris, makeStation } from "./models.js";
 
 const PARTS = {
   active: [
-    { part: "array", text: "Solar arrays · power", side: "left" },
-    { part: "antenna", text: "Antenna · talks to Earth", side: "left" },
-    { part: "thruster", text: "Thrusters · dodge debris", side: "left" },
-    { part: "bus", text: "Bus · computer, fuel, battery", side: "right" },
-    { part: "dock", text: "Docking plate · for servicing", side: "right" },
-    { part: "shield", text: "Shield kit · stops < 2.5 cm debris", side: "right" },
+    { part: "array", text: "Solar arrays: power", side: "left" },
+    { part: "antenna", text: "Antenna: talks to Earth", side: "left" },
+    { part: "thruster", text: "Thrusters: dodge debris", side: "left" },
+    { part: "bus", text: "Bus: computer, fuel, battery", side: "right" },
+    { part: "dock", text: "Docking plate: for servicing", side: "right" },
+    { part: "shield", text: "Shield kit: stops small debris", side: "right" },
   ],
   dead: [
-    { part: "array", text: "Broken array · no power", side: "left" },
-    { part: "thruster", text: "Empty thrusters · cannot dodge", side: "left" },
-    { part: "bus", text: "Dead bus · tumbling", side: "right" },
+    { part: "array", text: "Broken array: no power", side: "left" },
+    { part: "thruster", text: "Empty thrusters: cannot dodge", side: "left" },
+    { part: "bus", text: "Dead bus: tumbling", side: "right" },
     { part: "dock", text: "Grapple point for the removal tug", side: "right" },
   ],
   debris: [
-    { part: "fragment", text: "Fragment · cannot be steered", side: "left" },
-    { part: "fragment", text: "Hits at ~10 km/s", side: "right" },
+    { part: "fragment", text: "Fragment: cannot be steered", side: "left" },
+    { part: "fragment", text: "Hits at about 10 km/s", side: "right" },
   ],
   station: [
-    { part: "array", text: "Huge arrays · big target", side: "left" },
+    { part: "array", text: "Huge arrays: big target", side: "left" },
     { part: "module", text: "Pressurised modules", side: "right" },
-    { part: "truss", text: "Truss · capture with several tugs", side: "right" },
+    { part: "truss", text: "Truss: capture with several tugs", side: "right" },
   ],
 };
 

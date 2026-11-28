@@ -25,8 +25,8 @@ Legend: **[slider]** = adjustable in the viewer, **[code]** = constant in `sim/`
 
 | ID | Assumption | Value | Where |
 |---|---|---|---|
-| A-10 | Intact spacecraft have a bulk density of 250 kg/m³. Diameter comes from mass. | 750 kg → ~1.8 m bus | `data.INTACT_BULK_DENSITY` |
-| A-11 | Fragment size follows the NASA Standard Breakup Model density, ρ = 92.937·d^-0.74 kg/m³, which gives d = (m/48.66)^(1/2.26). | 0.05 kg → 4 cm, 2 kg → 24 cm | `data._fragment_diameter` |
+| A-10 | Intact spacecraft have a bulk density of 250 kg/m³. Diameter comes from mass. | 750 kg gives a ~1.8 m bus | `data.INTACT_BULK_DENSITY` |
+| A-11 | Fragment size follows the NASA Standard Breakup Model density, ρ = 92.937·d^-0.74 kg/m³, which gives d = (m/48.66)^(1/2.26). | 0.05 kg is 4 cm, 2 kg is 24 cm | `data._fragment_diameter` |
 | A-12 | Solar arrays enlarge the collision radius ×1.8 (active) and ×1.5 (dead). Objects over 50 t use ×3 (truss structures). | | `data.SPAN_*` |
 | A-13 | Ballistic coefficient = Cd·A/m with Cd = 2.2 and A = collision cross-section. | | [code] |
 
@@ -37,8 +37,8 @@ Legend: **[slider]** = adjustable in the viewer, **[code]** = constant in `sim/`
 | A-20 | Analytic propagator: Kepler + secular J2 (RAAN and argument-of-perigee drift, mean-motion correction) + linearised drag decay. CSV elements are treated as **mean** elements. | `orbits.AnalyticPropagator`, **[slider]** J2 / drag |
 | A-21 | High-fidelity check: Cowell RK4 integration with two-body + J2 + drag (co-rotating exponential atmosphere). The fast Monte-Carlo agrees with RK4 to within ~5% in σ over 24 h (see `results/REPORT.md`). | `orbits.rk4_propagate` |
 | A-22 | Atmosphere: Vallado exponential model, scaled by solar activity (F10.7/150)^k, with k rising from 0.5 at 200 km to 2 at 800+ km. Drag is ignored above 2,500 km. | **[slider]** Solar activity |
-| A-23 | Solar radiation pressure, lunar/solar third-body forces and J2 short-period terms are ignored. They matter for GEO longitude drift over months, not for 1–7 day screening. | stated limitation |
-| A-24 | The viewer propagates all 500k objects on the GPU with the same Kepler+J2 maths (float32, about 1–2 km accuracy, which is enough for display). | `viz/js/cloud.js` |
+| A-23 | Solar radiation pressure, lunar/solar third-body forces and J2 short-period terms are ignored. They matter for GEO longitude drift over months, not for 1-7 day screening. | stated limitation |
+| A-24 | The viewer propagates all 500k objects on the GPU with the same Kepler+J2 maths (float32, about 1-2 km accuracy, which is enough for display). | `viz/js/cloud.js` |
 
 ## 4. Tracking uncertainty and predictions
 
@@ -57,9 +57,9 @@ Legend: **[slider]** = adjustable in the viewer, **[code]** = constant in `sim/`
 | ID | Assumption | Default | Where |
 |---|---|---|---|
 | A-40 | Flux model ("particle in a box"): each orbit is sampled at 16 points equally spaced in time; the densities of 5 threat groups come from a 318-altitude × 36-latitude grid; relative speed = 2v·sin(θ/2), where θ is the angle between orbital planes. | | `risk.Environment` |
-| A-41 | Sub-catalogue population: N(>d) ∝ d^-1.6 below the 4 cm limit (NASA breakup-model slope). One catalogue fragment implies ~9 lethal 1–4 cm fragments, i.e. ~2.8 million lethal untracked objects. | α = 1.6 | **[slider]** Small-debris power law |
+| A-41 | Sub-catalogue population: N(>d) ∝ d^-1.6 below the 4 cm limit (NASA breakup-model slope). One catalogue fragment implies ~9 lethal 1-4 cm fragments, i.e. ~2.8 million lethal untracked objects. | α = 1.6 | **[slider]** Small-debris power law |
 | A-42 | An unshielded satellite is killed by fragments ≥ 1 cm, but only when they hit the critical 35% of its area. Any catalogue-size hit is catastrophic. | 1 cm, 35% | **[sliders]** |
-| A-43 | Active–active encounters are resolved by coordination 99% of the time. | 99% | [code] |
+| A-43 | Active-active encounters are resolved by coordination 99% of the time. | 99% | [code] |
 | A-44 | Collision-avoidance effectiveness comes from a Monte-Carlo of decisions under noisy miss estimates (decision 24 h before closest approach). This reproduces **probability dilution**: with today's tracking, avoidance stops only ~9% of real collisions with catalogue debris in LEO and 0% in GEO. | | `risk.cam_effectiveness` |
 | A-45 | 80% of active satellites carry fuel and propulsion for manoeuvres; 97% of commanded manoeuvres succeed. | 0.8, 0.97 | **[sliders]** |
 | A-46 | "Vulnerable" = annual probability of loss > 0.5% (a ≥5% chance of being destroyed during a 10-year mission). | 5e-3 | **[slider]** |
@@ -73,7 +73,7 @@ Legend: **[slider]** = adjustable in the viewer, **[code]** = constant in `sim/`
 | A-52 | Retirement: a compliant share is disposed of (LEO de-orbit, GEO boosted to the graveyard as a dead object, MEO disposal orbit). The rest are abandoned in place. Baseline compliance is 55%; with legislation it is 90%. | **[sliders]** |
 | A-53 | Collisions use the NASA SBM fragment counts N(≥Lc) = 0.1·M^0.75·Lc^-1.71 with the 40 J/g catastrophic threshold. The share of debris heavy enough to be catastrophic is taken from the CSV mass distribution for each shell's impact speed. | `kessler.ShellModel.run` |
 | A-54 | Collision rates are multiplied by a clustering factor κ = V·∫ρ²dV / N², measured from the catalogue: polar convergence in LEO, equatorial concentration in GEO (κ up to 23). | `kessler.kappa` |
-| A-55 | New fragments spread over ±2 shells within the same band. Fragment–fragment collisions are ignored (second-order). | |
+| A-55 | New fragments spread over ±2 shells within the same band. Fragment-fragment collisions are ignored (second-order). | |
 | A-56 | Drag moves objects down one shell at a rate set by the shell's density and the species' ballistic coefficient (0.012 dead, 0.06 fragments, 0.18 small fragments). | `kessler.BC` |
 | A-57 | Active Debris Removal (ADR) removes whole dead objects at the given rate. Its allocation across shells is **optimised by gradient descent through the whole 25-year model** (PyTorch autograd). The loss function is cumulative active satellites destroyed. | **[slider]** ADR / optimise |
 | A-58 | Laser nudging lowers the perigee of the given fraction of small LEO fragments per year (a third as effective on catalogue fragments). | **[slider]** |
@@ -84,24 +84,24 @@ Legend: **[slider]** = adjustable in the viewer, **[code]** = constant in `sim/`
 |---|---|---|---|
 | A-60 | Space-based sensor pickets | Detects fragments down to 1 cm (from 4 cm), recovers lost tracks, cuts covariance by up to 75%. | LeoLabs-type radar, space-based optical surveillance (SBSS), in-situ debris sensors |
 | A-61 | Add-on shield kits installed in orbit by servicer robots | Raises the lethal size from 1 cm to 2.5 cm on fitted satellites; the most-exposed satellites are fitted first. | Stuffed Whipple shields (ISS), robotic servicing (MEV, OSAM) |
-| A-62 | ADR tugs | Capture whole objects; LEO controlled re-entry at ~180–220 m/s Δv; GEO graveyard boost at ~11 m/s. | ClearSpace-1, Astroscale ELSA-d/ADRAS-J |
+| A-62 | ADR tugs | Capture whole objects; LEO controlled re-entry at ~180-220 m/s Δv; GEO graveyard boost at ~11 m/s. | ClearSpace-1, Astroscale ELSA-d/ADRAS-J |
 | A-63 | Laser nudging | Photon pressure / ablation lowers perigee of cm-size fragments. | Ground laser ranging and ablation studies |
 | A-64 | Disposal compliance law | Deposit bonds plus fees raise compliance from 55% to 90%. | FCC 5-year rule, ESA Zero Debris approach |
 
-## 8. Launch planner (🚀 Launch tab)
+## 8. Launch planner (Launch tab)
 
 | ID | Assumption | Default | Where |
 |---|---|---|---|
-| A-70 | Mission profile: ascent (9 min, gravity-turn altitude profile, 18° downrange) → circular **parking orbit at 250 km**, below almost all debris → coast to the next equator crossing → Hohmann transfer → apogee burn with plane change → final circular orbit. | 250 km | `launch.Mission`, tab slider |
+| A-70 | Mission profile: ascent (9 min, gravity-turn altitude profile, 18° downrange), then a circular **parking orbit at 250 km** below almost all debris, a coast to the next equator crossing, a Hohmann transfer, an apogee burn with plane change, and the final circular orbit. | 250 km | `launch.Mission`, tab slider |
 | A-71 | Launch azimuth reaches the target inclination directly when the site latitude allows it. Otherwise the rocket launches due east (inclination = site latitude) and removes the rest at apogee (e.g. 5.2° for GEO from Kourou). | | `launch.Mission` |
 | A-72 | Δv: ascent = parking-orbit speed + 1.6 km/s (gravity, drag and steering losses) − Earth-rotation bonus; in-space burns from vis-viva; propellant from the rocket equation with Isp 320 s. | | |
 | A-73 | Reliability: launch vehicle 98.5% to parking orbit; each in-space burn 99.8%. | 0.985 / 0.998 | tab slider |
 | A-74 | **Launch COLA (collision avoidance):** each candidate launch slot (default every 3 min over 60 min) is screened against every *tracked* object the rocket can meet below 2,100 km (10 s steps, linear refinement of the closest approach). A slot is **closed** if ΣPc ≥ the manoeuvre threshold, or if any tracked object passes within 2 km (range-safety rule). Launch dispersion σ = 0.5 km. | 5 km report / 2 km close | `launch.window_scan` |
-| A-75 | Statistical debris flux is integrated along the whole trajectory with the same density grid as the fleet risk. Relative speed uses the spacecraft's real velocity (horizontal + radial) against circular objects in planes at the sampled angles. Tracked objects are 99% avoided inside the screened part if the slot is open; above it, in-orbit avoidance effectiveness per band (A-44) applies. Untracked and 1–4 cm fragments are unavoidable; a shield kit raises the lethal size to 2.5 cm. | | `launch.flux_along` |
+| A-75 | Statistical debris flux is integrated along the whole trajectory with the same density grid as the fleet risk. Relative speed uses the spacecraft's real velocity (horizontal + radial) against circular objects in planes at the sampled angles. Tracked objects are 99% avoided inside the screened part if the slot is open; above it, in-orbit avoidance effectiveness per band (A-44) applies. Untracked and 1-4 cm fragments are unavoidable; a shield kit raises the lethal size to 2.5 cm. | | `launch.flux_along` |
 | A-76 | Earth rotation uses GMST = ω·t from the 2199-01-01 epoch, consistent with the 3D globe. Launch sites are real present-day spaceports, assumed still in use in 2199. | | `launch.SITES` |
 
-**What the launch planner shows:** the debris risk *during the trip* is small (on the order of 1 in 1–100 million),
-because the rocket parks below the debris and crosses the dense 500–1,000 km shell in minutes. Rocket reliability
+**What the launch planner shows:** the debris risk *during the trip* is small (on the order of 1 in 1-100 million),
+because the rocket parks below the debris and crosses the dense 500-1,000 km shell in minutes. Rocket reliability
 (~98%) dominates the trip. Debris becomes the dominant risk once the spacecraft *stays* in orbit (e.g. 0.2% per year at 550 km).
 That is why the HALO hardware launches with a shield kit, and why choosing the slot matters most for LEO destinations.
 

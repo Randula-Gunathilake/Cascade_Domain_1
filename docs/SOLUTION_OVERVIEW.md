@@ -11,7 +11,7 @@ number of satellites **destroyed or vulnerable** to debris (Domain I, Challenge 
 
 - 500,000 catalogued objects: 111,700 active, 80,000 dead, 308,300 debris; 11.8% have lost tracking.
 - **~467 active satellites are destroyed per year today**, 99.9% of them in LEO.
-- **63% of those losses come from fragments too small to see** (1–4 cm). Avoidance cannot help against them.
+- **63% of those losses come from fragments too small to see** (1-4 cm). Avoidance cannot help against them.
 - With today's tracking, avoidance stops only **~9% of real collisions with catalogue debris** in LEO:
   covariances are so large that the computed Pc never reaches the threshold (**probability dilution**).
 - 3,000 dead satellites are still in the GEO belt; 35,000 dead satellites sit above 600 km in LEO,
@@ -23,13 +23,13 @@ number of satellites **destroyed or vulnerable** to debris (Domain I, Challenge 
 
 | Layer | What | Hardware / policy (assumes hardware reaches orbit) | Model effect alone (25 y) |
 |---|---|---|---|
-| **1. SEE** | Space-based sensor pickets | Small radar/optical satellites in LEO and GEO; detect 1–2 cm fragments, recover lost tracks, cut covariance 75% | 4,600 satellites saved |
+| **1. SEE** | Space-based sensor pickets | Small radar/optical satellites in LEO and GEO; detect 1-2 cm fragments, recover lost tracks, cut covariance 75% | 4,600 satellites saved |
 | **2. SHIELD** | In-orbit armour upgrade | Servicer robots fit add-on stuffed-Whipple panels to the most-exposed satellites first ("upgrades must be in space") | 9,000 saved |
 | **3. STEER** | Smarter avoidance | Pc-based, consequence-weighted decisions; ISO coordination hub; burns planned by search (mm/s) | built into all scenarios |
-| **4. SWEEP** | Remove whole dead objects | ADR tugs capture without fragmenting; autograd-optimised targeting (700–800 km); laser nudging of small fragments | 1,600 (ADR at 600/yr) + 4,500 (laser) |
+| **4. SWEEP** | Remove whole dead objects | ADR tugs capture without fragmenting; autograd-optimised targeting (700-800 km); laser nudging of small fragments | 1,600 (ADR at 600/yr) + 4,500 (laser) |
 | **5. STOP** | Prevent new debris | ISO Orbital Stewardship Act: 5-year disposal, deposit bonds, use fees, abandonment doctrine | 10,400 saved |
 
-**All together: 22,800 of 35,500 losses avoided (−64%); vulnerable satellites 32,400 → 9,200;
+**All together: 22,800 of 35,500 losses avoided (64% fewer); vulnerable satellites down from 32,400 to 9,200;
 debris in year 25 is 2.5× lower.** The effect grows over time, which matches the brief's "effective 10+ years from now".
 
 Key insight for judges: **no single lever is enough.** Shields and sensors protect today's fleet
@@ -49,12 +49,12 @@ Key insight for judges: **no single lever is enough.** Shields and sensors prote
 
 ## Getting the hardware there: the launch view
 
-The brief says "assume your hardware arrives in orbit", but judges will still ask *how*. The 🚀 Launch tab answers that:
+The brief says "assume your hardware arrives in orbit", but judges will still ask *how*. The Launch tab answers that:
 
 | Destination (site) | Flight | Δv | Launch slots open | Survival to orbit | Debris risk during trip |
 |---|---|---:|---:|---:|---:|
-| GEO (Kourou) | 9 min ascent → 250 km parking → 5.3 h transfer → apogee burn + 5.2° plane change | 12.8 km/s | 21/21 | 98.1% | ~1 in 110 million |
-| LEO 550 km (Kourou) | ascent → parking → 46 min transfer | 9.2 km/s | 20/21 (T+51 min closed: fragment at 480 m) | 98.1% | ~1 in 2 million |
+| GEO (Kourou) | 9 min ascent, 250 km parking orbit, 5.3 h transfer, apogee burn with 5.2° plane change | 12.8 km/s | 21/21 | 98.1% | ~1 in 110 million |
+| LEO 550 km (Kourou) | ascent, parking orbit, 46 min transfer | 9.2 km/s | 20/21 (T+51 min closed: fragment at 480 m) | 98.1% | ~1 in 2 million |
 
 Message: **launching through the junk is safe if you plan it.** Park low, pick an open slot, and cross the dense shell
 in minutes. The danger is *staying* there (0.2%/yr at 550 km), which is what shields, sensors and removal fix.
@@ -64,13 +64,13 @@ Use the side view in the pitch. It is the brief's own cross-section diagram, bro
 
 | Time | Content | Show |
 |---|---|---|
-| 0:00–0:45 | Hook: "Every day ~1.3 satellites die to debris. In 25 years it's 8 a day." The chain of collapse. | Globe with 500k objects, risk colouring |
-| 0:45–1:45 | Research: what kills satellites (invisible fragments) + why avoidance fails (dilution) | Risk tab: breakdown bar + avoidance chart |
-| 1:45–3:15 | Solution: 5 layers SEE-SHIELD-STEER-SWEEP-STOP | Overview KPIs, Encounter lab small → large |
-| 3:15–4:30 | Live demo: change a slider, press Recompute | e.g. shields 0 → 50%, watch losses fall |
-| 4:30–5:30 | Long-term: cascade with vs without; autograd says "clean 700–800 km first" | Future tab |
-| 5:30–6:30 | Feasibility & people: how the hardware gets up (launch view), law, funding, fairness, jobs | 🚀 Launch side view, ADR list (#1: dead station) |
-| 6:30–7:00 | Close: "See it, shield it, steer it, sweep it, stop it." | Final KPI slide |
+| 0:00-0:45 | Hook: "Every day ~1.3 satellites die to debris. In 25 years it's 8 a day." The chain of collapse. | Globe with 500k objects, risk colouring |
+| 0:45-1:45 | Research: what kills satellites (invisible fragments) + why avoidance fails (dilution) | Risk tab: breakdown bar + avoidance chart |
+| 1:45-3:15 | Solution: 5 layers SEE-SHIELD-STEER-SWEEP-STOP | Overview KPIs, Encounter lab, small to large |
+| 3:15-4:30 | Live demo: change a slider, press Recompute | e.g. shields from 0 to 50%, watch losses fall |
+| 4:30-5:30 | Long-term: cascade with vs without; autograd says "clean 700-800 km first" | Future tab |
+| 5:30-6:30 | Feasibility & people: how the hardware gets up (launch view), law, funding, fairness, jobs | Launch side view, ADR list (#1: dead station) |
+| 6:30-7:00 | Close: "See it, shield it, steer it, sweep it, stop it." | Final KPI slide |
 
 ## Suggested split for a team of five
 
@@ -91,6 +91,6 @@ Use the side view in the pitch. It is the brief's own cross-section diagram, bro
    More alerts also cost fuel: avoidance manoeuvres already run at ~230,000 per year fleet-wide.
 3. **"Who pays?"** Orbital Use Fee scaled by imposed risk, plus deposit bonds; insurers price on the same model.
 4. **"Can you legally remove someone else's satellite?"** Not under today's Art. VIII of the Outer Space Treaty. Our Act adds an abandonment doctrine with a 90-day notice.
-5. **"Why remove from 700–800 km?"** Highest product of dead mass × collision rate × debris lifetime × active satellites nearby. The gradient
+5. **"Why remove from 700-800 km?"** Highest product of dead mass × collision rate × debris lifetime × active satellites nearby. The gradient
    of "satellites destroyed" with respect to removal allocation points there.
 6. **"What about the dead station?"** Criticality rank #1: 0.26 hits per year, about a 1-in-4 chance of being hit every year. It needs multiple tugs and a staged controlled re-entry.

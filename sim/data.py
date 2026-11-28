@@ -168,7 +168,7 @@ def summarize(cat: Catalog) -> dict:
         dict(key="graveyard_active", severity="low",
              title="Active objects in graveyard belt",
              value=int(((df.orbital_band == "GRAVEYARD") & (df.status == "active")).sum()),
-             detail="Data anomaly or relocated asset – flagged for operator confirmation."),
+             detail="Data anomaly or relocated asset, flagged for operator confirmation."),
         dict(key="heo", severity="info",
              title="Highly-elliptical objects (e > 0.3)",
              value=int((df.eccentricity > 0.3).sum()),

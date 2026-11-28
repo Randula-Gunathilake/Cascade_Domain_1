@@ -234,7 +234,7 @@ def write_report(p, summary, env, proj, sens, demos, val, enc, files):
 
     L.append("## What kills satellites today (business as usual, per year)\n")
     for k, v in sorted(eb["breakdown"].items(), key=lambda kv: -kv[1]):
-        L.append(f"- {k}: {v:,.1f}  ->  with solution {es['breakdown'][k]:,.1f}")
+        L.append(f"- {k}: {v:,.1f}, with solution {es['breakdown'][k]:,.1f}")
     L.append("")
     L.append("## Risk by orbital band\n")
     L.append("| Band | Active | Losses/yr BAU | Losses/yr solution | Mean v_rel km/s | CAM vs intact | CAM vs debris |")
@@ -266,9 +266,9 @@ def write_report(p, summary, env, proj, sens, demos, val, enc, files):
     L.append("## Debris encounter lab (default satellite)\n")
     for size, e in enc.items():
         so, bo = e["solution"], e["baseline"]
-        L.append(f"- **{size}** ({so['debris']['label']}): BAU -> {bo['decision']['label']}, "
-                 f"P(loss) {bo['risk']['p_loss_before']:.1e} -> {bo['risk']['p_loss_after']:.1e}; "
-                 f"solution -> {so['decision']['label']}, P(loss) {so['risk']['p_loss_before']:.1e} -> "
+        L.append(f"- **{size}** ({so['debris']['label']}): business as usual: {bo['decision']['label']}, "
+                 f"P(loss) from {bo['risk']['p_loss_before']:.1e} to {bo['risk']['p_loss_after']:.1e}. "
+                 f"With solution: {so['decision']['label']}, P(loss) from {so['risk']['p_loss_before']:.1e} to "
                  f"{so['risk']['p_loss_after']:.1e}"
                  + (f", burn {so['burn']['dv_ms'] * 1000:.1f} mm/s" if so.get("burn") else ""))
     L.append("")
@@ -276,7 +276,7 @@ def write_report(p, summary, env, proj, sens, demos, val, enc, files):
         L.append("## Demo satellites (most interesting conjunctions)\n")
         for d in demos[:6]:
             L.append(f"- {d['id']} ({d['band']}): {d['n_conj']} close approaches in {p.horizon_hours:.0f} h, "
-                     f"max Pc {d['max_pc']:.1e} -> {d['top_action']}")
+                     f"max Pc {d['max_pc']:.1e}, action: {d['top_action']}")
         L.append("")
     if val:
         L.append("## Validation: fast Monte-Carlo vs full RK4 integration\n")

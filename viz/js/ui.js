@@ -10,7 +10,7 @@ export const AFFECTS_LABEL = {
 const STALE_KEY = { trajectory: "object", uncertainty: "object", conjunctions: "object", risk: "risk", kessler: "kessler", adr: "adr", playbook: "playbook" };
 
 export function fmtNum(v, digits = 3) {
-  if (v === null || v === undefined || Number.isNaN(v)) return "–";
+  if (v === null || v === undefined || Number.isNaN(v)) return "n/a";
   if (typeof v !== "number") return String(v);
   if (v === 0) return "0";
   const a = Math.abs(v);
@@ -18,11 +18,11 @@ export function fmtNum(v, digits = 3) {
   if (a >= 100) return Math.round(v).toLocaleString();
   return (+v.toPrecision(digits)).toString();
 }
-export const fmtInt = (v) => (v === null || v === undefined ? "–" : Math.round(v).toLocaleString());
-export const pct = (v, d = 0) => (v === null || v === undefined ? "–" : (v * 100).toFixed(d) + "%");
+export const fmtInt = (v) => (v === null || v === undefined ? "n/a" : Math.round(v).toLocaleString());
+export const pct = (v, d = 0) => (v === null || v === undefined ? "n/a" : (v * 100).toFixed(d) + "%");
 
 function fmtParam(spec, v) {
-  if (spec.kind === "bool") return v ? "on" : "off";
+  if (spec.kind === "bool") return v ? "On" : "Off";
   if (spec.kind === "log") return Number(v).toExponential(0).replace("e-", "e-");
   if (spec.unit === "fraction" || spec.unit === "deployment") return Math.round(v * 100) + "%";
   return `${fmtNum(v, 4)} ${spec.unit || ""}`.trim();
@@ -60,7 +60,7 @@ export class ParamPanel {
     const wrap = document.createElement("div");
     wrap.className = "param";
     wrap.dataset.key = spec.key;
-    const chips = (spec.affects || []).map((a) => `<span>${AFFECTS_LABEL[a] || a}</span>`).join("");
+    const chips = (spec.affects || []).length ? `<b>Affects:</b> ${spec.affects.map((a) => AFFECTS_LABEL[a] || a).join(", ")}` : "";
     if (spec.kind === "bool") {
       wrap.innerHTML = `<div class="row"><label class="switch"><input type="checkbox"> ${spec.label}</label>
         <span class="val"></span></div><div class="help">${spec.help}</div><div class="affects">${chips}</div>`;
@@ -138,7 +138,10 @@ export class ParamPanel {
   }
 }
 
+export const ACTION_NAMES = { MONITOR: "Monitor", REFINE: "Refine orbit", MANEUVER: "Manoeuvre", SHIELD_ATTITUDE: "Protective attitude", BLIND: "Untracked", NUDGE: "Nudge" };
+
 export function actionBadge(a, label) {
   const colors = { MONITOR: "#4ade80", REFINE: "#facc15", MANEUVER: "#fb923c", SHIELD_ATTITUDE: "#f87171", BLIND: "#c084fc", NUDGE: "#38bdf8" };
-  return `<span class="action" style="background:${colors[a] || "#94a3b8"}">${label || a}</span>`;
+  const c = colors[a] || "#94a3b8";
+  return `<span class="action" style="color:${c};background:${c}1a">${label || ACTION_NAMES[a] || a}</span>`;
 }

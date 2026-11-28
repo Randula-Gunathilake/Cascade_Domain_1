@@ -136,7 +136,7 @@ export class LaunchView {
     const dot = new THREE.Mesh(new THREE.SphereGeometry(0.012, 12, 8), new THREE.MeshBasicMaterial({ color: 0xfbbf24 }));
     dot.position.copy(dir.clone().multiplyScalar(RE * KM * 1.002));
     pin.add(dot);
-    const pl = label(`🚀 ${s.name}`, "label3d");
+    const pl = label(`Launch site: ${s.name}`, "label3d");
     pl.position.copy(dir.clone().multiplyScalar(RE * KM * 1.02));
     pin.add(pl);
     this.siteMarker = pin;
@@ -234,10 +234,10 @@ const Y_BREAKS_FULL = [[0, 0.0], [160, 0.06], [2000, 0.36], [35586, 0.6], [36000
 const Y_BREAKS_LEO = [[0, 0.0], [160, 0.07], [1000, 0.55], [2000, 0.66], [35586, 0.78], [36000, 0.83], [37200, 0.92], [46000, 1.0]];
 let Y_BREAKS = Y_BREAKS_FULL;
 const BAND_DEF = [
-  { key: "LEO", lo: 160, hi: 2000, name: "LOW EARTH ORBIT", sub: "calls, imaging, intelligence · 160–2,000 km", col: "rgba(96,165,250,0.10)" },
-  { key: "MEO", lo: 2000, hi: 35586, name: "MEDIUM EARTH ORBIT", sub: "navigation & timing · 2,000–35,000 km", col: "rgba(192,132,252,0.07)" },
-  { key: "GEO", lo: 35586, hi: 36000, name: "GEOSTATIONARY ORBIT", sub: "weather & communications · 35,786 km", col: "rgba(52,211,153,0.12)" },
-  { key: "GRAVEYARD", lo: 36000, hi: 37200, name: "GRAVEYARD BELT", sub: "dense dead field, self-growing · 36,000 km+", col: "rgba(251,146,60,0.11)" },
+  { key: "LEO", lo: 160, hi: 2000, name: "LOW EARTH ORBIT", sub: "Calls, imaging, intelligence. 160 to 2,000 km", col: "rgba(96,165,250,0.10)" },
+  { key: "MEO", lo: 2000, hi: 35586, name: "MEDIUM EARTH ORBIT", sub: "Navigation and timing. 2,000 to 35,000 km", col: "rgba(192,132,252,0.07)" },
+  { key: "GEO", lo: 35586, hi: 36000, name: "GEOSTATIONARY ORBIT", sub: "Weather and communications. 35,786 km", col: "rgba(52,211,153,0.12)" },
+  { key: "GRAVEYARD", lo: 36000, hi: 37200, name: "GRAVEYARD BELT", sub: "Dense dead field. Above 36,000 km", col: "rgba(251,146,60,0.11)" },
   { key: "OPEN SPACE", lo: 37200, hi: 46000, name: "OPEN SPACE", sub: "mission destination", col: "rgba(0,0,0,0)" },
 ];
 const BAND_DOTS = { LEO: [900, 0.55], MEO: [160, 0.35], GEO: [120, 0.4], GRAVEYARD: [420, 0.55], "OPEN SPACE": [0, 0] };
@@ -250,7 +250,7 @@ function altToY(alt) {
   return 1;
 }
 
-const fmtOdds = (p) => (p <= 0 ? "≈ 0" : p >= 0.01 ? (p * 100).toFixed(2) + "%" : "1 in " + Math.round(1 / p).toLocaleString());
+const fmtOdds = (p) => (p <= 0 ? "0" : p >= 0.01 ? (p * 100).toFixed(2) + "%" : "1 in " + Math.round(1 / p).toLocaleString());
 const fmtSurv = (p) => {
   if (!(p > 0)) return "100%";
   const d = Math.min(8, Math.max(2, Math.ceil(-Math.log10(p)) - 1));
@@ -372,7 +372,7 @@ export class SideView {
       const st = this.data?.bands?.find((x) => x.band === b.key);
       if (st && st.time_s > 0) {
         g.fillStyle = "#fcd34d"; g.font = "9.5px JetBrains Mono, monospace";
-        g.fillText(`survive ${fmtSurv(st.p_hit)} · ${(st.time_s / 60).toFixed(0)} min · ${st.mean_vrel?.toFixed(1)} km/s`, rx, ym + 24);
+        g.fillText(`Survival ${fmtSurv(st.p_hit)}, ${(st.time_s / 60).toFixed(0)} min, ${st.mean_vrel?.toFixed(1)} km/s`, rx, ym + 24);
       }
     }
     // phase separators and labels along the bottom
@@ -403,7 +403,7 @@ export class SideView {
         lastX = X;
         g.fillStyle = "#fff"; g.beginPath(); g.arc(X, Y, 3, 0, 7); g.fill();
         g.fillStyle = "#e2e8f0"; g.font = "9.5px Inter, sans-serif"; g.textAlign = "left";
-        const txt = ev.name.length > 28 ? ev.name.slice(0, 27) + "…" : ev.name;
+        const txt = ev.name.length > 30 ? ev.name.slice(0, 30) : ev.name;
         const ty = Math.max(this.T + 10, Y - 8 - lift);
         if (lift) { g.strokeStyle = "rgba(226,232,240,0.35)"; g.beginPath(); g.moveTo(X, Y - 3); g.lineTo(X + 4, ty + 2); g.stroke(); }
         const tw = g.measureText(txt).width;
@@ -414,7 +414,7 @@ export class SideView {
       const xc = this.x(this.view.uFromTau(this.data.times.cola_until));
       g.fillStyle = "rgba(45,212,191,0.06)"; g.fillRect(this.L, this.T, xc - this.L, H - this.B - this.T);
       g.fillStyle = "#5eead4"; g.font = "9.5px Inter, sans-serif"; g.textAlign = "left";
-      g.fillText("◀ screened against tracked catalogue (launch COLA)", this.L + 4, this.T + 10);
+      g.fillText("Shaded: screened against the tracked catalogue (launch COLA)", this.L + 6, this.T + 12);
     }
   }
 
@@ -447,7 +447,7 @@ export class SideView {
     g.strokeStyle = "rgba(148,163,184,0.3)"; g.strokeRect(this.L + 6, this.T + 18, 285, 58);
     g.textAlign = "left";
     g.fillStyle = PHASE_CSS[state.phase]; g.font = "600 11px Inter, sans-serif";
-    g.fillText(`T+${pad(hh)}:${pad(mm)}:${pad(ss)}  ·  ${PHASE_NAME[state.phase]}`, this.L + 14, this.T + 34);
+    g.fillText(`T+${pad(hh)}:${pad(mm)}:${pad(ss)}    ${PHASE_NAME[state.phase]}`, this.L + 14, this.T + 34);
     g.fillStyle = "#e2e8f0"; g.font = "10.5px JetBrains Mono, monospace";
     g.fillText(`alt ${Math.round(state.alt).toLocaleString()} km   v ${state.speed.toFixed(2)} km/s   v_rel debris ${state.vrel.toFixed(1)} km/s`, this.L + 14, this.T + 50);
     g.fillText(`survival so far ${(state.survival * 100).toFixed(3)}%   debris hit ${fmtOdds(state.pHit)}`, this.L + 14, this.T + 66);

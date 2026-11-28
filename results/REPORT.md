@@ -1,6 +1,6 @@
 # Junk Jam - simulation results
 
-_Generated 2026-11-28 01:25 from satellites.csv (500,000 objects) with the PyTorch simulator. Parameters: defaults unless listed below._
+_Generated 2026-11-28 10:02 from satellites.csv (500,000 objects) with the PyTorch simulator. Parameters: defaults unless listed below._
 
 ## Headline numbers
 
@@ -17,13 +17,13 @@ _Generated 2026-11-28 01:25 from satellites.csv (500,000 objects) with the PyTor
 
 ## What kills satellites today (business as usual, per year)
 
-- lethal fragments below detection: 292.5  ->  with solution 19.1
-- catalogue debris (tracked): 106.7  ->  with solution 99.3
-- dead satellites (tracked): 46.7  ->  with solution 27.1
-- catalogue debris (untracked): 10.4  ->  with solution 10.0
-- dead satellites (untracked): 10.0  ->  with solution 5.9
-- active satellites: 3.0  ->  with solution 3.0
-- 1-4 cm fragments (trackable): 0.0  ->  with solution 41.4
+- lethal fragments below detection: 292.5, with solution 19.1
+- catalogue debris (tracked): 106.7, with solution 99.3
+- dead satellites (tracked): 46.7, with solution 27.1
+- catalogue debris (untracked): 10.4, with solution 10.0
+- dead satellites (untracked): 10.0, with solution 5.9
+- active satellites: 3.0, with solution 3.0
+- 1-4 cm fragments (trackable): 0.0, with solution 41.4
 
 ## Risk by orbital band
 
@@ -71,18 +71,18 @@ Optimised targeting: 12,717 losses vs 13,109 with untargeted removal.
 
 ## Debris encounter lab (default satellite)
 
-- **small** (2 cm fragment): BAU -> Untracked threat, P(loss) 2.6e-05 -> 2.6e-05; solution -> Untracked threat, P(loss) 5.6e-05 -> 0.0e+00
-- **medium** (30 cm fragment): BAU -> Avoidance manoeuvre, P(loss) 1.5e-04 -> 8.4e-06; solution -> Avoidance manoeuvre, P(loss) 1.5e-04 -> 8.2e-06, burn 3.5 mm/s
-- **large** (Dead 2.5 t satellite): BAU -> Avoidance manoeuvre, P(loss) 3.3e-04 -> 9.9e-07; solution -> Avoidance manoeuvre, P(loss) 2.2e-04 -> 7.4e-07, burn 4.3 mm/s
+- **small** (2 cm fragment): business as usual: Untracked threat, P(loss) from 2.6e-05 to 2.6e-05. With solution: Untracked threat, P(loss) from 5.6e-05 to 0.0e+00
+- **medium** (30 cm fragment): business as usual: Avoidance manoeuvre, P(loss) from 1.5e-04 to 8.4e-06. With solution: Avoidance manoeuvre, P(loss) from 1.5e-04 to 8.2e-06, burn 3.5 mm/s
+- **large** (Dead 2.5 t satellite): business as usual: Avoidance manoeuvre, P(loss) from 3.3e-04 to 9.9e-07. With solution: Avoidance manoeuvre, P(loss) from 2.2e-04 to 7.4e-07, burn 4.3 mm/s
 
 ## Demo satellites (most interesting conjunctions)
 
-- SAT-074034 (LEO): 150 close approaches in 24 h, max Pc 1.0e-04 -> MANEUVER
-- SAT-488280 (LEO): 150 close approaches in 24 h, max Pc 2.9e-05 -> MANEUVER
-- SAT-281893 (LEO): 150 close approaches in 24 h, max Pc 1.3e-05 -> REFINE
-- SAT-241236 (LEO): 150 close approaches in 24 h, max Pc 1.0e-05 -> REFINE
-- SAT-206270 (LEO): 150 close approaches in 24 h, max Pc 2.6e-07 -> MONITOR
-- SAT-419750 (LEO): 150 close approaches in 24 h, max Pc 1.0e-07 -> MONITOR
+- SAT-074034 (LEO): 150 close approaches in 24 h, max Pc 1.0e-04, action: MANEUVER
+- SAT-488280 (LEO): 150 close approaches in 24 h, max Pc 2.9e-05, action: MANEUVER
+- SAT-281893 (LEO): 150 close approaches in 24 h, max Pc 1.3e-05, action: REFINE
+- SAT-241236 (LEO): 150 close approaches in 24 h, max Pc 1.0e-05, action: REFINE
+- SAT-206270 (LEO): 150 close approaches in 24 h, max Pc 2.6e-07, action: MONITOR
+- SAT-419750 (LEO): 150 close approaches in 24 h, max Pc 1.0e-07, action: MONITOR
 
 ## Validation: fast Monte-Carlo vs full RK4 integration
 
@@ -94,7 +94,7 @@ Optimised targeting: 12,717 losses vs 13,109 with untargeted removal.
 | 18 | [74.1, 229.6, 34.0] | [72.8, 224.3, 34.2] |
 | 24 | [80.6, 231.9, 32.7] | [79.9, 221.4, 32.9] |
 
-Runtime: analytic 0.02 s, RK4 1.67 s.
+Runtime: analytic 0.03 s, RK4 3.4 s.
 
 ## Figures
 

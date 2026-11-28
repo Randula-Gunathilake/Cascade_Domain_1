@@ -82,10 +82,15 @@ export function barChart(el, labels, series, { horizontal = false, stacked = fal
     data: { labels, datasets: series.map((s) => ({ label: s.label, data: s.data, backgroundColor: s.color, borderRadius: 3 })) },
     options: {
       indexAxis: horizontal ? "y" : "x",
-      scales: {
-        x: { stacked, grid: { color: COL.grid }, ticks: { callback: horizontal ? (v) => fmt(v) : undefined } },
+      scales: horizontal ? {
+        // horizontal bars: numbers along x, category names along y
+        x: { stacked, type: ylog ? "logarithmic" : "linear", grid: { color: COL.grid }, title: { display: !!ytitle, text: ytitle },
+             ticks: { callback: (v) => fmt(v) } },
+        y: { stacked, type: "category", grid: { display: false } },
+      } : {
+        x: { stacked, type: "category", grid: { display: false } },
         y: { stacked, type: ylog ? "logarithmic" : "linear", grid: { color: COL.grid }, title: { display: !!ytitle, text: ytitle },
-             ticks: { callback: horizontal ? undefined : (v) => fmt(v) } },
+             ticks: { callback: (v) => fmt(v) } },
       },
       plugins: { legend: { display: series.length > 1 } },
     },
