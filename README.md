@@ -97,6 +97,21 @@ results/                        generated report and figures
   10 times faster) or the number of orbits.
   `run_simulation.py` reuses the default run in `viz/data/beam_default/`; add `--rerun-beam` to recompute it.
 
+## 3-D model of the station (Blender)
+
+`models/blender/plasma_beam_station.blend` is a detailed model of one hybrid station, built by
+`models/blender/build_plasma_station.py` (run it in Blender 5.x to rebuild or tweak it):
+
+- **Plasma beam director:** 250 kW pulsed laser ablation telescope on an azimuth / elevation gimbal, laser head,
+  pulse-power capacitor bank, LiDAR + camera head, optical crosslinks for the network.
+- **Propulsion:** two Hall-effect thrusters (xenon) with cathodes, eight RCS quads, xenon tanks.
+- **Power and thermal:** two high-efficiency solar wings (multi-junction cells, about 40%), dorsal radiators.
+- **Electrodynamic tether (hybrid):** deployer reel, plasma contactor (hollow cathode), 5 km aluminium tape tether
+  (insulated top, bare collecting part; 120 m modelled) and an end mass with its own cathode. Current in the tether
+  gives propellant-free thrust (reboost against the beam recoil and drag) and a de-orbit option at end of life.
+
+Renders (EEVEE) are in `models/renders/`; `python models/blender/label_renders.py` writes the labelled versions.
+
 ## Changing parameters in the batch run
 
 ```powershell

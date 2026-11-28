@@ -21,3 +21,6 @@ Thumbs.db
 
 # GPU Python environment (CUDA PyTorch), created locally
 .venv-gpu/
+
+# Blender backup files
+*.blend1
