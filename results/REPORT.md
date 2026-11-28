@@ -1,6 +1,6 @@
 # Junk Jam - simulation results
 
-_Generated 2026-11-28 10:02 from satellites.csv (500,000 objects) with the PyTorch simulator. Parameters: defaults unless listed below._
+_Generated 2026-11-28 11:40 from satellites.csv (500,000 objects) with the PyTorch simulator. Parameters: defaults unless listed below._
 
 ## Headline numbers
 
@@ -72,29 +72,8 @@ Optimised targeting: 12,717 losses vs 13,109 with untargeted removal.
 ## Debris encounter lab (default satellite)
 
 - **small** (2 cm fragment): business as usual: Untracked threat, P(loss) from 2.6e-05 to 2.6e-05. With solution: Untracked threat, P(loss) from 5.6e-05 to 0.0e+00
-- **medium** (30 cm fragment): business as usual: Avoidance manoeuvre, P(loss) from 1.5e-04 to 8.4e-06. With solution: Avoidance manoeuvre, P(loss) from 1.5e-04 to 8.2e-06, burn 3.5 mm/s
-- **large** (Dead 2.5 t satellite): business as usual: Avoidance manoeuvre, P(loss) from 3.3e-04 to 9.9e-07. With solution: Avoidance manoeuvre, P(loss) from 2.2e-04 to 7.4e-07, burn 4.3 mm/s
-
-## Demo satellites (most interesting conjunctions)
-
-- SAT-074034 (LEO): 150 close approaches in 24 h, max Pc 1.0e-04, action: MANEUVER
-- SAT-488280 (LEO): 150 close approaches in 24 h, max Pc 2.9e-05, action: MANEUVER
-- SAT-281893 (LEO): 150 close approaches in 24 h, max Pc 1.3e-05, action: REFINE
-- SAT-241236 (LEO): 150 close approaches in 24 h, max Pc 1.0e-05, action: REFINE
-- SAT-206270 (LEO): 150 close approaches in 24 h, max Pc 2.6e-07, action: MONITOR
-- SAT-419750 (LEO): 150 close approaches in 24 h, max Pc 1.0e-07, action: MONITOR
-
-## Validation: fast Monte-Carlo vs full RK4 integration
-
-| t [h] | analytic sigma R/T/N [m] | RK4 sigma R/T/N [m] |
-|---:|---|---|
-| 0 | [34.1, 80.9, 33.6] | [34.1, 80.9, 33.6] |
-| 6 | [43.5, 238.4, 34.3] | [43.2, 233.2, 34.3] |
-| 12 | [60.2, 121.9, 34.5] | [58.6, 125.5, 34.5] |
-| 18 | [74.1, 229.6, 34.0] | [72.8, 224.3, 34.2] |
-| 24 | [80.6, 231.9, 32.7] | [79.9, 221.4, 32.9] |
-
-Runtime: analytic 0.03 s, RK4 3.4 s.
+- **medium** (30 cm fragment): business as usual: Avoidance manoeuvre, P(loss) from 1.5e-04 to 7.7e-06. With solution: Avoidance manoeuvre, P(loss) from 1.5e-04 to 9.4e-06, burn 3.5 mm/s
+- **large** (Dead 2.5 t satellite): business as usual: Avoidance manoeuvre, P(loss) from 3.3e-04 to 8.6e-07. With solution: Avoidance manoeuvre, P(loss) from 2.2e-04 to 9.2e-07, burn 4.3 mm/s
 
 ## Figures
 
@@ -114,3 +93,29 @@ Runtime: analytic 0.03 s, RK4 3.4 s.
 | MEO 20200 km / 55.0° | Baikonur (Kazakhstan) | +3 min | 21/21 | 12.57 | 98.11% | 1 in 98,007,560 | 100.000% |
 | GRAVEYARD 36100 km / 0.0° | Kourou (French Guiana) | +0 min | 21/21 | 12.82 | 98.11% | 1 in 49,864,708 | 99.998% |
 | SSO 700 km / 98.2° | Sriharikota (India) | +0 min | 16/21 | 9.67 | 98.11% | 1 in 1,275,110 | 99.654% |
+
+## Plasma-beam network: clearing one LEO shell
+
+72 beam stations (8 planes of 9, 82 deg) planted at 800 km, 250 kW beams, 15 N push on target, 200 km beam range, 250 km LiDAR range.
+
+| Metric | Value |
+|---|---:|
+| Fragments in the 750-850 km shell | 34,547 |
+| Removed after 100 orbits (7.0 days) | 33,675 (97.5%) |
+| 50% cleared | orbit 10 (0.7 days) |
+| 90% cleared | orbit 37 (2.6 days) |
+| Untracked fragments found by LiDAR | 4,197 of 4,197 |
+| Mass estimate error, one scan / network fused | 36% / 18% |
+| Beam shots | 183,816 |
+| Average push per removed fragment | 263 m/s over 4.7 shots |
+| Beam energy used | 189 MWh |
+| Median time from final shot to re-entry | 4.6 days |
+| Left in the shell (over 20 kg) | 872 (510) |
+
+| Mass class | In shell | Removed |
+|---|---:|---:|
+| < 0.5 kg | 4,880 | 4,871 |
+| 0.5-2 kg | 11,910 | 11,893 |
+| 2-5 kg | 9,250 | 9,207 |
+| 5-20 kg | 7,229 | 6,935 |
+| > 20 kg | 1,278 | 769 |
