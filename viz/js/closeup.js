@@ -119,7 +119,7 @@ export class CloseUp {
     for (const [side, arr] of Object.entries(cols)) {
       arr.forEach((it, k) => {
         const y = 34 + (k * (h - 52)) / Math.max(1, arr.length - 1 || 1) + (arr.length === 1 ? (h - 52) / 2 : 0);
-        it.d.style.top = `${y - 9}px`;
+        it.d.style.top = `${y - it.d.offsetHeight / 2}px`;     // labels may wrap to two lines: centre them on the leader
         const p = it.obj.getWorldPosition(new THREE.Vector3()).project(this.camera);
         const px = (p.x + 1) / 2 * w, py = (1 - p.y) / 2 * h;
         const lx = side === "left" ? it.d.offsetWidth + 10 : w - it.d.offsetWidth - 10;

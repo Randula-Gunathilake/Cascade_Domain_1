@@ -250,7 +250,13 @@ function altToY(alt) {
   return 1;
 }
 
-const fmtOdds = (p) => (p <= 0 ? "0" : p >= 0.01 ? (p * 100).toFixed(2) + "%" : "1 in " + Math.round(1 / p).toLocaleString());
+const bigNum = (n) => {
+  for (const [v, w] of [[1e12, "trillion"], [1e9, "billion"], [1e6, "million"]]) {
+    if (n >= v) return `${(n / v).toPrecision(2).replace(/\.0$/, "")} ${w}`;
+  }
+  return Math.round(n).toLocaleString();
+};
+const fmtOdds = (p) => (p <= 0 ? "0" : p >= 0.01 ? (p * 100).toFixed(2) + "%" : "1 in " + bigNum(1 / p));
 const fmtSurv = (p) => {
   if (!(p > 0)) return "100%";
   const d = Math.min(8, Math.max(2, Math.ceil(-Math.log10(p)) - 1));

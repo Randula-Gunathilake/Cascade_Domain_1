@@ -341,7 +341,14 @@ export function renderEncounterResult(app, res) {
 
 // ------------------------------------------------------------------ launch planner tab
 const PHASE_CSS = ["#fbbf24", "#38bdf8", "#c084fc", "#2dd4bf"];
-export const fmtOdds = (p) => (p === null || p === undefined ? "n/a" : p <= 0 ? "0" : p >= 0.01 ? (p * 100).toFixed(2) + "%" : "1 in " + Math.round(1 / p).toLocaleString());
+// odds as "1 in N"; very large N in words ("1 in 32 billion") so the value stays short and readable
+const bigNum = (n) => {
+  for (const [v, w] of [[1e12, "trillion"], [1e9, "billion"], [1e6, "million"]]) {
+    if (n >= v) return `${(n / v).toPrecision(2).replace(/\.0$/, "")} ${w}`;
+  }
+  return Math.round(n).toLocaleString();
+};
+export const fmtOdds = (p) => (p === null || p === undefined ? "n/a" : p <= 0 ? "0" : p >= 0.01 ? (p * 100).toFixed(2) + "%" : "1 in " + bigNum(1 / p));
 const fmtDur = (s) => (s >= 3600 ? (s / 3600).toFixed(1) + " h" : s >= 60 ? (s / 60).toFixed(1) + " min" : s.toFixed(0) + " s");
 
 export function renderLaunch(app) {
@@ -415,7 +422,7 @@ function renderLaunchResult(app, r) {
     <p class="hint">Bar = tracked objects passing within ${r.settings.close_km} km of the rocket while it crosses LEO. Red = slot closed
       (Pc ≥ ${app.panel.applied.pc_maneuver.toExponential(0)} or a pass within ${r.settings.closure_km} km). Yellow = chosen slot.</p>
     <h3>Survival, phase by phase</h3>
-    <table class="t"><thead><tr><th>Phase</th><th class="r">Duration</th><th class="r">Altitude</th><th class="r">Rocket/burn</th><th class="r">Debris hit</th><th class="r">Survival</th></tr></thead><tbody>
+    <table class="t"><thead><tr><th>Phase</th><th class="r">Duration</th><th class="r">Altitude</th><th class="r" title="Rocket or engine burn success">Rocket / burn</th><th class="r">Debris hit</th><th class="r">Survival</th></tr></thead><tbody>
     ${r.phases.map((p, i) => `<tr><td><span class="phase-dot" style="background:${PHASE_CSS[i]}"></span>${p.name}</td><td class="r">${fmtDur(p.duration_s)}</td>
       <td class="r">${fmtInt(p.alt_min)} to ${fmtInt(p.alt_max)} km</td><td class="r">${(p.p_vehicle * 100).toFixed(1)}%</td>
       <td class="r" title="tracked ${fmtOdds(p.p_hit_tracked)}, untracked ${fmtOdds(p.p_hit_untracked)}, 1-4 cm ${fmtOdds(p.p_hit_small)}">${fmtOdds(p.p_hit)}</td>
@@ -481,8 +488,9 @@ function beamControlsHtml(list, o) {
   return list.map((c) => {
     const [k, label] = c;
     if (c[2] === "select") {
+      // the select spans the slider and value columns (.formgrid select), so no filler cell after it
       return `<span>${label}</span><select data-k="${k}" class="bm-in">${c[3].map(([v, t]) =>
-        `<option value="${v}" ${String(o[k]) === String(v) ? "selected" : ""}>${t}</option>`).join("")}</select><span></span>`;
+        `<option value="${v}" ${String(o[k]) === String(v) ? "selected" : ""}>${t}</option>`).join("")}</select>`;
     }
     const [, , mn, mx, st, unit, num] = c;
     const out = num ? `<input class="bm-num mono" type="number" data-k="${k}" min="${mn}" max="${mx}" step="${st}" value="${o[k]}" title="Type an exact number">`
