@@ -339,6 +339,7 @@ body.lab-mode #layerbar, body.lab-mode #timebar { display: none; }
 #beam-bar select { max-width: 150px; }
 #tab-beam .sw { display: inline-block; width: 8px; height: 8px; border-radius: 2px; margin-right: 6px; vertical-align: middle; }
 #tab-beam .formgrid select { width: 100%; }
+#tab-beam .bm-num { width: 64px; height: 26px; padding: 0 6px; }
 .prog-row { display: grid; grid-template-columns: 64px 1fr 40px; gap: var(--s2); align-items: center; margin: 4px 0; font-size: 11px; }
 .prog-row .bar-surv { margin: 0; }
 .prog-row .bar-surv div { transition: width 0.4s; }

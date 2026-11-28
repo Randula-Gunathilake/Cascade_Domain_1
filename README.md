@@ -22,6 +22,25 @@ python server.py              # opens http://localhost:8000
 If the server is not running, any static web server on `viz/` shows the precomputed results
 (sliders disabled).
 
+### Running the beam network on an NVIDIA GPU
+
+The beam network (every LEO target, minutes on the CPU) runs on a CUDA GPU when PyTorch can see one.
+The plain `pip install torch` is CPU-only, so create a separate environment with the CUDA build
+(about 2 GB to download, 5 GB installed; keep it on a drive with room):
+
+```powershell
+python -m venv .venv-gpu
+.venv-gpu\Scripts\python -m pip install torch --index-url https://download.pytorch.org/whl/cu130
+.venv-gpu\Scripts\python -m pip install numpy pandas matplotlib
+.venv-gpu\Scripts\python server.py
+```
+
+Started like that, the Beam tab offers "Run on: GPU". Each layer then runs whole on the GPU (exact sharing of
+station time, one process, little memory); on the CPU big layers are split into parallel chunks over the cores.
+Measured on a laptop with an RTX 4060: 1 layer, 60 stations, 100 orbits, 378,066 targets takes about 5.4 minutes
+either way, because the minute-by-minute fire control runs on the CPU in both cases (the GPU speeds up
+propagating and screening every object). `JUNKJAM_DEVICE=cpu` or `=cuda` overrides the choice.
+
 ## What's where
 
 ```
@@ -68,12 +87,14 @@ results/                        generated report and figures
   slot against the tracked catalogue, flies the ascent, parking orbit, transfer and final orbit, and reports the
   survival % per phase and per band. The globe switches to a launch view (rocket, trajectory, burns) with a live
   **side view** of every band underneath. Click or drag in the side view to scrub through the flight.
-- **Beam network:** plasma-beam stations in altitude layers across all of LEO (529 by default). Every LEO debris
+- **Beam network:** plasma-beam stations in altitude layers across all of LEO (538 by default; any number from 1 up). Every LEO debris
   object and dead satellite in the CSV is a target with its CSV mass and altitude, plus added untracked debris
   (a multiple of the tracked debris, with random masses): 378,066 targets, none sampled. Stations find untracked
   objects with LiDAR and a camera (size, material, mass estimate shared over the network) and fire beam pulses that
   slow each target until it falls and burns up. Pick a layer, show debris or dead satellites, follow the busiest
   station, or change the targets and the network and press Run (a few minutes, with progress per layer).
+  For a quicker run lower "Share of targets simulated" (a random sample of every group; 10% runs about
+  10 times faster) or the number of orbits.
   `run_simulation.py` reuses the default run in `viz/data/beam_default/`; add `--rerun-beam` to recompute it.
 
 ## Changing parameters in the batch run

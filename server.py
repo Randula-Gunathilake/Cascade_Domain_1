@@ -49,7 +49,9 @@ class Handler(BaseHTTPRequestHandler):
     server_version = "JunkJam/1.0"
 
     def log_message(self, fmt, *args):
-        if "/api/" in (args[0] if args else ""):
+        # args[0] is the request line for normal requests, but an HTTPStatus for errors (e.g. unsupported methods)
+        first = str(args[0]) if args else ""
+        if "/api/" in first or (args and not isinstance(args[0], str)):
             sys.stderr.write("[http] " + (fmt % args) + "\n")
 
     # ------------------------------------------------------------------

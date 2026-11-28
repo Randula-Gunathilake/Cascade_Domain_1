@@ -275,6 +275,11 @@ app.showTab = (name) => {
   $$(".tab").forEach((t) => t.classList.toggle("active", t.id === "tab-" + name));
   if (name === "encounter") renderEncounter(app);
   if (name === "beam") {
+    if (app.beamState.gpu === undefined) {           // ask the server once whether it can use a GPU
+      app.beamState.gpu = null;
+      api.beamDefaults().then((d) => { app.beamState.gpu = d?.gpu_available ? d.gpu_name || "available" : null; if (!app.beamState.loading) renderBeam(app); })
+        .catch(() => {});
+    }
     renderBeam(app);
     if (!app.beamState.result && !app.beamState.loading) app.runBeam();
     else if (app.beamState.result && !beamView.active) app.enterBeam(app.beamState.result);
@@ -292,7 +297,7 @@ const BEAM_DEFAULTS = {
   layers: 9, stations_total: 540, allocation: "debris", inclination_deg: 82, phasing: 1,
   beam_power_kw: 250, coupling_uN_per_W: 60, beam_range_km: 200, divergence_urad: 0.3, slew_s: 4, min_dwell_s: 2, retro_min: 0.3,
   fire_rounds: 3, lidar_range_km: 250, lidar_size_sigma: 0.08, classify_accuracy: 0.85, target_perigee_km: 200, rotations: 100,
-  step_s: 60, seed: 7,
+  step_s: 60, seed: 7, compute: "cpu", target_share: 1,
 };
 app.beamState = { opts: { ...BEAM_DEFAULTS }, defaults: { ...BEAM_DEFAULTS }, result: null, loading: false, error: "", progress: null };
 app.beamExag = 1;                                    // the beam view shows true CSV altitudes by default
@@ -761,7 +766,10 @@ function frame(now) {
         `${Math.round(bs.deadDown).toLocaleString()} of ${bs.deadTotal.toLocaleString()} dead satellites brought down<br>` +
         `${Math.round(bs.unknown).toLocaleString()} untracked not yet found<br>${bs.beams.toLocaleString()} beams firing, ${bs.scans} LiDAR scans`;
       if (document.activeElement !== $("#bv-scrub")) $("#bv-scrub").value = bs.progress;
-      $("#beam-counts").textContent = `Showing all ${beamView.meta.summary.objects_total.toLocaleString()} objects, every one simulated`;
+      const sm = beamView.meta.summary;
+      $("#beam-counts").textContent = sm.sampled
+        ? `Showing a ${Math.round(sm.share * 100)}% sample: ${sm.objects_total.toLocaleString()} of ${sm.objects_full.toLocaleString()} objects`
+        : `Showing all ${sm.objects_total.toLocaleString()} objects, every one simulated`;
       if (!beamView.playing) $("#bv-play").textContent = "Play";
       if (beamView.followStation >= 0 && !flight) {
         const p = beamView.stPos[beamView.followStation];

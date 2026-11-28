@@ -62,7 +62,7 @@ Use the side view in the pitch. It is the brief's own cross-section diagram, bro
 
 ## Clearing all of LEO: the plasma-beam network
 
-A second, more ambitious layer for SWEEP. 529 beam stations are planted in 9 altitude layers that span the CSV
+A second, more ambitious layer for SWEEP. 538 beam stations are planted in 9 altitude layers that span the CSV
 altitudes of LEO (234 to 2,000 km), more of them where there is more debris. **Every LEO target is simulated, none
 sampled:** 168,033 tracked and 21,967 untracked debris objects and 42,000 dead satellites from satellites.csv (with their
 CSV masses and altitudes), plus 146,066 added untracked pieces so that untracked debris = 1x the tracked debris
@@ -80,13 +80,13 @@ CSV masses and altitudes), plus 146,066 added untracked pieces so that untracked
 | Result (defaults, PyTorch simulation) | Value |
 |---|---|
 | Half the debris cleared | orbit 9 (0.6 days) |
-| 90% of the debris cleared | orbit 48 (3.4 days) |
-| After 100 orbits (7 days) | 96.0% of 336,066 debris objects committed to re-entry |
-| Dense layers (234 to 1,020 km) | 97 to 99.7% clear |
-| Sparse layers above 1,410 km (30 stations each) | 66 to 75%: need more stations or time |
+| 90% of the debris cleared | orbit 57 (4.0 days) |
+| After 100 orbits (7 days) | 94.9% of 336,066 debris objects committed to re-entry |
+| Dense layers (234 to 1,020 km) | 95 to 99.7% clear |
+| Sparse layers above 1,410 km (32 stations each) | 73 to 78%: need more stations or time |
 | Untracked objects found | 173,582 of 173,900 |
-| Dead satellites brought down | 121 of 42,000 (about a tonne each: tug targets) |
-| Beam energy | about 5,500 MWh |
+| Dead satellites brought down | 47 of 42,000 (about a tonne each: tug targets) |
+| Beam energy | about 5,700 MWh |
 
 Talking point: **collision avoidance cannot handle untracked fragments, but a network that can see them up close
 and push them down removes the threat at its source. Heavy dead satellites still need the tugs.**

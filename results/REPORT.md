@@ -1,6 +1,6 @@
 # Junk Jam - simulation results
 
-_Generated 2026-11-28 14:43 from satellites.csv (500,000 objects) with the PyTorch simulator. Parameters: defaults unless listed below._
+_Generated 2026-11-28 15:28 from satellites.csv (500,000 objects) with the PyTorch simulator. Parameters: defaults unless listed below._
 
 ## Headline numbers
 
@@ -96,7 +96,7 @@ Optimised targeting: 12,717 losses vs 13,109 with untargeted removal.
 
 ## Plasma-beam network: clearing all of LEO
 
-529 beam stations in 9 altitude layers (equal slices of the CSV altitude range, 234 to 2000 km), 82 deg, 250 kW beams, 15 N push on target, 200 km beam range, 250 km LiDAR range. Every target is simulated (none sampled).
+538 beam stations in 9 altitude layers (equal slices of the CSV altitude range, 234 to 2000 km), 82 deg, 250 kW beams, 15 N push on target, 200 km beam range, 250 km LiDAR range. Every target is simulated (none sampled).
 
 | Targets (satellites.csv, LEO) | Objects |
 |---|---:|
@@ -108,35 +108,35 @@ Optimised targeting: 12,717 losses vs 13,109 with untargeted removal.
 
 | Metric | Value |
 |---|---:|
-| Debris sent to re-entry after 100 orbits (7.0 days) | 322,515 of 336,066 (96.0%) |
-| Dead satellites brought down | 121 of 42,000 |
+| Debris sent to re-entry after 100 orbits (7.0 days) | 318,914 of 336,066 (94.9%) |
+| Dead satellites brought down | 47 of 42,000 |
 | 50% of the debris | orbit 9 (0.6 days) |
-| 90% of the debris | orbit 48 (3.4 days) |
+| 90% of the debris | orbit 57 (4.0 days) |
 | 99% of the debris | not reached |
-| Untracked objects found by LiDAR | 173,582 of 173,900 |
+| Untracked objects found by LiDAR | 173,581 of 173,900 |
 | Mass estimate error, one scan / network fused | 36% / 17% |
-| Beam shots (passes) | 3,974,977 (1,570,461) |
-| Beam energy used | 5,473 MWh |
-| Debris left (over 20 kg) | 13,551 (5,810) |
-| Compute time | 347 s |
+| Beam shots (passes) | 4,873,546 (1,793,294) |
+| Beam energy used | 5,703 MWh |
+| Debris left (over 20 kg) | 17,152 (7,309) |
+| Compute time | 434 s |
 
 | Altitude band | Stations | Debris | Dead satellites | Debris cleared | 90% at orbit |
 |---|---:|---:|---:|---:|---:|
-| 234 to 430 km | 30 | 2,237 | 146 | 99.7% | 18 |
-| 430 to 626 km | 72 | 49,181 | 8,323 | 99.6% | 20 |
-| 626 to 822 km | 120 | 112,210 | 15,638 | 99.2% | 25 |
-| 822 to 1019 km | 81 | 65,070 | 6,953 | 96.8% | 45 |
-| 1019 to 1215 km | 72 | 54,090 | 5,419 | 93.9% | 70 |
-| 1215 to 1411 km | 64 | 45,995 | 4,864 | 89.1% | not reached |
-| 1411 to 1607 km | 30 | 3,106 | 228 | 75.0% | not reached |
-| 1607 to 1804 km | 30 | 2,203 | 219 | 70.4% | not reached |
-| 1804 to 2000 km | 30 | 1,974 | 210 | 66.2% | not reached |
+| 234 to 430 km | 32 | 2,237 | 146 | 99.7% | 17 |
+| 430 to 626 km | 72 | 49,181 | 8,323 | 99.4% | 21 |
+| 626 to 822 km | 121 | 112,210 | 15,638 | 98.1% | 33 |
+| 822 to 1019 km | 81 | 65,070 | 6,953 | 95.3% | 56 |
+| 1019 to 1215 km | 72 | 54,090 | 5,419 | 92.6% | 79 |
+| 1215 to 1411 km | 64 | 45,995 | 4,864 | 87.2% | not reached |
+| 1411 to 1607 km | 32 | 3,106 | 228 | 77.8% | not reached |
+| 1607 to 1804 km | 32 | 2,203 | 219 | 75.6% | not reached |
+| 1804 to 2000 km | 32 | 1,974 | 210 | 72.6% | not reached |
 
 | Mass class | Targets | Removed |
 |---|---:|---:|
-| < 0.5 kg | 47,666 | 47,593 |
-| 0.5-2 kg | 120,137 | 119,737 |
-| 2-5 kg | 87,413 | 86,211 |
-| 5-20 kg | 67,681 | 61,617 |
-| 20-200 kg | 14,852 | 7,473 |
+| < 0.5 kg | 47,666 | 47,586 |
+| 0.5-2 kg | 120,137 | 119,692 |
+| 2-5 kg | 87,413 | 85,949 |
+| 5-20 kg | 67,681 | 59,828 |
+| 20-200 kg | 14,852 | 5,901 |
 | > 200 kg | 40,317 | 5 |

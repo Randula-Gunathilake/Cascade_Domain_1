@@ -257,8 +257,10 @@ class SimService:
         return dict(status="unknown", key=key)
 
     def beam_defaults(self):
+        gpu = torch.cuda.is_available()
         return dict(defaults=beam_net.DEFAULTS, limits=beam_net.LIMITS, materials=[m[0] for m in beam_net.MATERIALS],
-                    kinds=beam_net.KINDS, ref_alt_km=beam_net.REF_ALT_KM)
+                    kinds=beam_net.KINDS, ref_alt_km=beam_net.REF_ALT_KM, gpu_available=gpu,
+                    gpu_name=torch.cuda.get_device_name(0) if gpu else None)
 
     def lever_sensitivity(self, p: SimParams):
         """One lever at a time on top of business-as-usual: satellites saved over the projection."""

@@ -14,6 +14,12 @@
       "port": 8001
     },
     {
+      "name": "junkjam-gpu",
+      "runtimeExecutable": ".venv-gpu/Scripts/python.exe",
+      "runtimeArgs": ["server.py", "--no-browser", "--port", "8002"],
+      "port": 8002
+    },
+    {
       "name": "junkjam-offline",
       "runtimeExecutable": "python",
       "runtimeArgs": ["-m", "http.server", "8010", "--directory", "viz"],

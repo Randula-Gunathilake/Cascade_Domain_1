@@ -63,20 +63,26 @@ KIND_DEBRIS, KIND_DEAD, KIND_ADDED = 0, 1, 2
 DEFAULTS = dict(
     # target population (all from satellites.csv, plus the added untracked debris)
     include_dead=1, untracked_multiple=1.0, untracked_mass_median_kg=2.0, untracked_mass_sigma=1.3, untracked_seed=11,
+    # share of the targets actually simulated (1 = all). A random sample of every group; each simulated object
+    # stands for 1/share real ones and station time is scaled to match, so the percentages stay valid.
+    target_share=1.0,
     # network
     layers=9, stations_total=540, allocation="debris", inclination_deg=82.0, phasing=1,
     beam_power_kw=250.0, coupling_uN_per_W=60.0, beam_range_km=200.0, divergence_urad=0.3,
     slew_s=4.0, min_dwell_s=2.0, retro_min=0.3, fire_rounds=3,
     lidar_range_km=250.0, lidar_size_sigma=0.08, classify_accuracy=0.85,
     target_perigee_km=200.0, rotations=100, step_s=60.0, seed=7,
+    # where to compute: "cpu" (big layers split over the cores) or "gpu" (each layer whole, screening on CUDA)
+    compute="cpu",
 )
-LIMITS = dict(layers=(1, 12), stations_total=(12, 3000), rotations=(5, 200), beam_power_kw=(5, 2000),
+LIMITS = dict(layers=(1, 12), stations_total=(1, 3000), rotations=(5, 200), beam_power_kw=(5, 2000),
               beam_range_km=(20, 600), lidar_range_km=(20, 800), fire_rounds=(1, 6), step_s=(20, 120),
               inclination_deg=(0, 180), include_dead=(0, 1), untracked_multiple=(0.0, 5.0),
-              untracked_mass_median_kg=(0.01, 50.0), untracked_mass_sigma=(0.05, 3.0))
+              untracked_mass_median_kg=(0.01, 50.0), untracked_mass_sigma=(0.05, 3.0), target_share=(0.01, 1.0))
 REF_ALT_KM = 800.0          # "rotations" are orbits of a station at this altitude (100.9 min)
-MIN_STATIONS = 30           # smallest constellation a layer gets (5 x 6)
+MIN_STATIONS = 30           # floor per layer before the rest is shared out by debris count
 V_REL_MAX = 15.5            # km/s, bound on the station-fragment relative speed in LEO
+CHUNK_MAX = 30_000          # targets per parallel job; bigger layers are split into chunks
 DV_RECORD = 5.0             # m/s: playback gets a new orbit once a pass is over and this much push has added up
 PASS_GAP_S = 300.0          # s without a shot that ends a pass
 
@@ -103,7 +109,10 @@ def normalise(opts: dict | None) -> dict:
             o[k] = type(o[k])(min(max(o[k], lo), hi))
     if o["allocation"] not in ("debris", "even"):
         o["allocation"] = "debris"
+    if o["compute"] not in ("cpu", "gpu"):
+        o["compute"] = "cpu"
     o["untracked_multiple"] = round(o["untracked_multiple"], 3)
+    o["layers"] = max(1, min(o["layers"], o["stations_total"]))     # every layer needs at least one station
     return o
 
 
@@ -125,7 +134,7 @@ def rv_to_elements(r: torch.Tensor, v: torch.Tensor):
     nvec = torch.stack([-h[:, 1], h[:, 0], torch.zeros_like(rn)], -1)
     nn = torch.linalg.norm(nvec, dim=-1)
     equatorial = nn < 1e-9 * hn
-    xhat = torch.tensor([1.0, 0.0, 0.0], dtype=r.dtype).expand_as(r)
+    xhat = torch.tensor([1.0, 0.0, 0.0], dtype=r.dtype, device=r.device).expand_as(r)
     node = torch.where(equatorial[:, None], xhat, nvec / nn.clamp(min=1e-30)[:, None])
     raan = torch.where(equatorial, torch.zeros_like(rn), torch.atan2(nvec[:, 1], nvec[:, 0]))
     rv = (r * v).sum(-1)
@@ -170,7 +179,8 @@ def decay_days(perigee_km, apogee_km):
 class PiecewiseOrbits:
     """Each object follows its current element set, referenced to its own epoch t_ref."""
 
-    def __init__(self, el: Elements):
+    def __init__(self, el: Elements, keep_f32: bool = True):
+        self.keep_f32 = keep_f32
         self.a, self.e, self.i = el.a.clone(), el.e.clone(), el.i.clone()
         self.raan, self.argp, self.M = el.raan.clone(), el.argp.clone(), el.M0.clone()
         self.t_ref = torch.zeros_like(self.a)
@@ -181,6 +191,8 @@ class PiecewiseOrbits:
 
     def _f32(self, idx=None):
         """Float32 copies of the shape constants used by the fast screening propagator."""
+        if not self.keep_f32:
+            return
         if idx is None:
             self.a32, self.e32 = self.a.float(), self.e.float()
             self.sq32 = torch.sqrt(1 - self.e * self.e).float()
@@ -237,6 +249,14 @@ class PiecewiseOrbits:
         V = torch.stack([vxp * Px + vyp * Qx, vxp * Py + vyp * Qy, vxp * Pz + vyp * Qz], -1)
         return R, V
 
+    def copy_from(self, src: "PiecewiseOrbits", idx):
+        """Copy the element sets of objects idx from src (e.g. the CPU master) into this copy (e.g. on the GPU)."""
+        d = self.a.device
+        i_d = idx.to(d)
+        for name in ("a", "e", "i", "raan", "argp", "M", "t_ref", "Md", "Od", "wd"):
+            getattr(self, name)[i_d] = getattr(src, name)[idx].to(d)
+        self._f32(i_d)
+
     def update(self, idx, t, r, v):
         a, e, i, raan, argp, M = rv_to_elements(r, v)
         self.a[idx], self.e[idx], self.i[idx] = a, e, i
@@ -246,6 +266,60 @@ class PiecewiseOrbits:
         pr = AnalyticPropagator(el, use_j2=True, use_drag=False)
         self.Md[idx], self.Od[idx], self.wd[idx] = pr.M_dot, pr.raan_dot, pr.argp_dot
         self._f32(idx)
+
+
+def _screen(scr, dev, tb, active, tracked, looks_lt6, r_det, RSf, VSf, raan_p, u_p0, Od_s, u_dot, ci_s, si_s, a_s,
+            per, offs, R_beam, slack, half, nb):
+    """Propagate every active object over the nb steps of a block and find the (step, station, object) pairs
+    that can come within LiDAR / beam range. Runs on `dev` (CPU or GPU); returns CPU tensors sorted by step:
+    station, object, object position and velocity (float32), and the pair count per step."""
+    two_pi = 2 * math.pi
+    act = torch.nonzero(active).squeeze(-1)
+    R, V = scr.state32(tb, act)                                              # (nb, Na, 3) float32
+    need_lidar = (~tracked[act]) & looks_lt6[act]
+    r_need = torch.where(need_lidar, r_det[act].clamp(min=R_beam), torch.full((len(act),), R_beam, dtype=r_det.dtype, device=dev))
+    r_scr = (r_need + slack).float()
+    Ob = raan_p[None, :] + Od_s * tb[:, None]                                # (nb, P)
+    cO, sO = torch.cos(Ob), torch.sin(Ob)
+    hvec = torch.stack([sO * si_s, -cO * si_s, torch.full_like(Ob, ci_s)], -1).float()
+    nvec = torch.stack([cO, sO, torch.zeros_like(Ob)], -1).float()
+    qvec = torch.stack([-sO * ci_s, cO * ci_s, torch.full_like(Ob, si_s)], -1).float()
+    u0 = u_p0[None, :] + u_dot * tb[:, None]                                 # (nb, P)
+    # tube around every station plane, then the nearest stations of that plane
+    z = torch.einsum("bnk,bpk->bnp", R, hvec)
+    bb, jj, pp = torch.nonzero(z.abs() < r_scr[None, :, None], as_tuple=True)
+    empty = torch.zeros(0, dtype=torch.int64)
+    if len(bb) == 0:
+        return empty, empty, torch.zeros(0, 3), torch.zeros(0, 3), [0] * nb
+    # in-plane coordinates of each hit; station k of plane p sits at a_s (cos u_k, sin u_k) in that plane,
+    # so |r - r_s|^2 = |r|^2 + a_s^2 - 2 a_s (x cos u_k + y sin u_k): no 3-D gathers needed
+    X = torch.einsum("bnk,bpk->bnp", R, nvec)[bb, jj, pp]
+    Y = torch.einsum("bnk,bpk->bnp", R, qvec)[bb, jj, pp]
+    r2 = (R * R).sum(-1)[bb, jj]
+    theta = torch.atan2(Y, X).double()
+    u_hit = u0[bb, pp]
+    kf = torch.round((theta - u_hit) * (per / two_pi)).long()
+    lim = r_scr[jj] ** 2 - r2 - a_s * a_s
+    lb, ls, lj = [], [], []
+    for dk in offs:
+        kk = torch.remainder(kf + dk, per)
+        u_k = (u_hit + kk.double() * (two_pi / per)).float()
+        ok = -2.0 * a_s * (X * torch.cos(u_k) + Y * torch.sin(u_k)) < lim
+        lb.append(bb[ok]); ls.append(pp[ok] * per + kk[ok]); lj.append(jj[ok])
+    cb, cs, cj = torch.cat(lb), torch.cat(ls), torch.cat(lj)
+    if len(cb) == 0:
+        return empty, empty, torch.zeros(0, 3), torch.zeros(0, 3), [0] * nb
+    # exact closest approach of the linear relative motion inside the step
+    Rc, Vc = R[cb, cj], V[cb, cj]
+    d0 = Rc - RSf[cb, cs]
+    w = Vc - VSf[cb, cs]
+    s_star = (-(d0 * w).sum(-1) / (w * w).sum(-1).clamp(min=1e-9)).clamp(-half, half)
+    dmin = torch.linalg.norm(d0 + w * s_star[:, None], dim=-1)
+    keep = dmin < (r_need[cj] + 10.0).float()
+    cb, cs, cj, Rc, Vc = cb[keep], cs[keep], cj[keep], Rc[keep], Vc[keep]
+    order = torch.argsort(cb, stable=True)
+    counts = torch.bincount(cb, minlength=nb).tolist()
+    return cs[order].cpu(), act[cj[order]].cpu(), Rc[order].cpu(), Vc[order].cpu(), counts
 
 
 def walker(planes, per_plane, phasing, inc_deg, alt_km):
@@ -293,6 +367,20 @@ def _first_unique(x: torch.Tensor):
 # ----------------------------------------------------------------------
 # layers and station allocation
 # ----------------------------------------------------------------------
+def walker_shape(n: int):
+    """Planes x stations-per-plane for about n stations: close to a square-ish Walker pattern (planes ~ sqrt(8n/9)),
+    with the exact count whenever a neighbouring number of planes allows it."""
+    n = max(1, int(n))
+    p0 = max(1, int(round(math.sqrt(n * 8.0 / 9.0))))
+    best = None
+    for p in range(max(1, p0 - 1), p0 + 2):
+        q = max(1, int(round(n / p)))
+        key = (abs(p * q - n), abs(p - p0))
+        if best is None or key < best[0]:
+            best = (key, p, q)
+    return best[1], best[2]
+
+
 def plan_layers(alt_km: np.ndarray, o: dict):
     """Layers = equal-width altitude bands spanning the CSV altitudes of the targets; stations sit at the
     centre of each band. Returns the band centres, the layer of every target, and a Walker per layer."""
@@ -308,11 +396,13 @@ def plan_layers(alt_km: np.ndarray, o: dict):
     else:                                   # more stations where there is more debris
         base = min(MIN_STATIONS, total / L)
         share = base + max(total - base * L, 0) * counts / max(counts.sum(), 1)
+    # whole stations per layer that add up to the total (largest remainder), at least one each
+    n_st = np.maximum(np.floor(share).astype(np.int64), 1)
+    for k in np.argsort(-(share - np.floor(share)), kind="stable")[: max(0, total - int(n_st.sum()))]:
+        n_st[k] += 1
     layers = []
     for k in range(L):
-        s = max(float(share[k]), 4.0)
-        planes = max(2, int(round(math.sqrt(s * 8.0 / 9.0))))
-        per = max(2, int(round(s / planes)))
+        planes, per = walker_shape(int(n_st[k]))
         layers.append(dict(layer=k, alt_km=float(alts[k]), band_lo_km=lo + width * k, band_hi_km=lo + width * (k + 1),
                            planes=planes, per_plane=per, stations=planes * per, fragments=int(counts[k])))
     return alts, assign, layers
@@ -369,13 +459,27 @@ def build_population(cat, o: dict) -> dict:
     counts = dict(tracked_debris=int(len(trk_deb)), untracked_debris_csv=n_unt_csv, untracked_debris_added=int(n_add),
                   dead_tracked=int(((kind == KIND_DEAD) & tracked).sum()), dead_untracked=int(((kind == KIND_DEAD) & ~tracked).sum()),
                   untracked_total=int((~tracked & (kind != KIND_DEAD)).sum()), total=int(len(E)))
-    return dict(el=E, mass=mass, diam=diam, tracked=tracked, kind=kind, alt=alt, cat_index=cat_index, counts=counts)
+    share = float(o["target_share"])
+    keep = np.arange(len(E))
+    if share < 1.0:
+        # the same random share of every group (debris tracked / untracked / added, dead tracked / untracked)
+        rs = np.random.default_rng(int(o["seed"]) + 101)
+        group = kind.astype(np.int64) * 2 + tracked.astype(np.int64)
+        parts = []
+        for g in np.unique(group):
+            idx = np.nonzero(group == g)[0]
+            parts.append(rs.choice(idx, max(1, int(round(share * len(idx)))), replace=False))
+        keep = np.sort(np.concatenate(parts))
+    counts.update(share=share, simulated=int(len(keep)))
+    return dict(el=E[keep], mass=mass[keep], diam=diam[keep], tracked=tracked[keep], kind=kind[keep], alt=alt[keep],
+                cat_index=cat_index[keep], counts=counts)
 
 
 # ----------------------------------------------------------------------
 # one layer (runs in a worker process)
 # ----------------------------------------------------------------------
 _PROGRESS = None
+_PROGRESS_CB = None          # in-process runs (GPU): called now and then to report progress
 
 
 def _init_worker(progress):
@@ -384,8 +488,21 @@ def _init_worker(progress):
     torch.set_num_threads(1)
 
 
+def resolve_device(device: str | None = None) -> str:
+    """'cuda' when a CUDA GPU is usable (or asked for), else 'cpu'. JUNKJAM_DEVICE overrides."""
+    want = (os.environ.get("JUNKJAM_DEVICE") or device or "auto").lower()
+    if want == "cpu":
+        return "cpu"
+    ok = torch.cuda.is_available()
+    if want.startswith("cuda") and not ok:
+        print("[beam] CUDA asked for but not available, using the CPU")
+    return ("cuda" if want == "auto" else want) if ok else "cpu"
+
+
 def run_layer(job: dict) -> dict:
-    """Simulate one layer. Single-threaded: the many small tensor ops are fastest that way."""
+    """Simulate one layer (or chunk). The step-by-step fire control runs on the CPU, single-threaded (its
+    many small tensor ops are fastest that way). With job['device'] = 'cuda' the heavy part, propagating
+    and screening every object each step, runs on the GPU."""
     n_threads = torch.get_num_threads()
     torch.set_num_threads(1)
     try:
@@ -399,11 +516,17 @@ def _run_layer(job: dict) -> dict:
     t_start = time.time()
     o = job["opts"]
     L = int(job["layer"])
-    gen = torch.Generator().manual_seed(int(o["seed"]) * 1009 + 17 * L)
+    sdev = torch.device(job.get("device", "cpu"))          # where propagation + screening run
+    on_gpu = sdev.type != "cpu"
+    chunk, n_chunks, slot = int(job.get("chunk", 0)), int(job.get("chunks", 1)), int(job.get("slot", L))
+    gen = torch.Generator().manual_seed(int(o["seed"]) * 1009 + 17 * L + 7919 * chunk)
     E0 = torch.from_numpy(np.asarray(job["el"], dtype=np.float64))
     n = E0.shape[0]
     el = Elements(*(E0[:, k].clone() for k in range(6)), torch.zeros(n, dtype=DTYPE))
-    orbits = PiecewiseOrbits(el)
+    orbits = PiecewiseOrbits(el, keep_f32=not on_gpu)          # the GPU mirror keeps its own float32 copies
+    # screening copy of the orbits: the same object on the CPU, a mirror on the GPU kept in sync after each block
+    scr = PiecewiseOrbits(Elements(*(E0[:, k].to(sdev) for k in range(6)), torch.zeros(n, dtype=DTYPE, device=sdev))) \
+        if on_gpu else orbits
     m_true = torch.from_numpy(np.asarray(job["mass"], dtype=np.float64))
     d_true = torch.from_numpy(np.asarray(job["diam"], dtype=np.float64))
     tracked = torch.from_numpy(np.asarray(job["tracked"], dtype=bool))
@@ -446,6 +569,7 @@ def _run_layer(job: dict) -> dict:
     u_p0 = st_el.M0[::per].clone()              # argument of latitude of the first station of each plane
     inc_s = math.radians(o["inclination_deg"])
     ci_s, si_s = math.cos(inc_s), math.sin(inc_s)
+    a_s = float(RE + job["alt_km"])            # station orbit radius (circular)
     busy_until = torch.zeros(S, dtype=DTYPE)
     st_fire_s = torch.zeros(S, dtype=DTYPE)
     st_shots = torch.zeros(S, dtype=torch.int64)
@@ -505,66 +629,35 @@ def _run_layer(job: dict) -> dict:
     next_rot = 1
     B = 8                                    # steps propagated together in one batched call
     dirty = torch.zeros(n, dtype=torch.bool)
+    shot_now = torch.zeros(n, dtype=torch.bool)          # objects already shot in the current step
+    # screening-device copies of what the screen needs (identical tensors on the CPU)
+    r_det_s = r_det_all.to(sdev)
+    tracked_s = tracked.to(sdev)
+    raan_p_s, u_p0_s = raan_p.to(sdev), u_p0.to(sdev)
     step = 0
     while step < n_steps:
         nb = min(B, n_steps - step)
         tb = (torch.arange(step, step + nb, dtype=DTYPE) + 0.5) * dt
+        tb_list = tb.tolist()
         step += nb
-        act = torch.nonzero(~doomed).squeeze(-1)
-        if len(act) == 0:
+        if bool(doomed.all()):
             break
-        R, V = orbits.state32(tb, act)                                           # (nb, Na, 3) float32
-        RS, VS = stations.state(tb[:, None].expand(nb, S), st_all)               # (nb, S, 3) float64
-        RSf, VSf = RS.float(), VS.float()
-        # ---- screening: tube around every station plane, then the nearest stations of that plane -----
-        need_lidar = (~tracked[act]) & (looks[act] < 6)
-        r_need = torch.where(need_lidar, r_det_all[act].clamp(min=R_beam), torch.full((len(act),), R_beam, dtype=DTYPE))
-        r_scr = (r_need + slack).float()
-        Ob = raan_p[None, :] + Od_s * tb[:, None]                                # (nb, P)
-        cO, sO = torch.cos(Ob), torch.sin(Ob)
-        hvec = torch.stack([sO * si_s, -cO * si_s, torch.full_like(Ob, ci_s)], -1).float()
-        nvec = torch.stack([cO, sO, torch.zeros_like(Ob)], -1).float()
-        qvec = torch.stack([-sO * ci_s, cO * ci_s, torch.full_like(Ob, si_s)], -1).float()
-        u0 = u_p0[None, :] + u_dot * tb[:, None]                                 # (nb, P)
-        z = torch.einsum("bnk,bpk->bnp", R, hvec)
-        bb, jj, pp = torch.nonzero(z.abs() < r_scr[None, :, None], as_tuple=True)
-        counts = [0] * nb
-        cs = cj = torch.zeros(0, dtype=torch.int64)
-        if len(bb):
-            Rj = R[bb, jj]
-            theta = torch.atan2((Rj * qvec[bb, pp]).sum(-1), (Rj * nvec[bb, pp]).sum(-1)).double()
-            kf = torch.round((theta - u0[bb, pp]) * (per / two_pi)).long()
-            lb, ls, lj = [], [], []
-            for dk in offs:
-                s_idx = pp * per + torch.remainder(kf + dk, per)
-                d = Rj - RSf[bb, s_idx]
-                ok = (d * d).sum(-1) < r_scr[jj] ** 2
-                lb.append(bb[ok]); ls.append(s_idx[ok]); lj.append(jj[ok])
-            cb, cs, cj = torch.cat(lb), torch.cat(ls), torch.cat(lj)
-            if len(cb):
-                # exact closest approach of the linear relative motion inside the step
-                d0 = R[cb, cj] - RSf[cb, cs]
-                w = V[cb, cj] - VSf[cb, cs]
-                s_star = (-(d0 * w).sum(-1) / (w * w).sum(-1).clamp(min=1e-9)).clamp(-half, half)
-                dmin = torch.linalg.norm(d0 + w * s_star[:, None], dim=-1)
-                keep = dmin < (r_need[cj] + 10.0).float()
-                cb, cs, cj = cb[keep], cs[keep], cj[keep]
-                order = torch.argsort(cb, stable=True)
-                cb, cs, cj = cb[order], cs[order], cj[order]
-                counts = torch.bincount(cb, minlength=nb).tolist()
+        RS, VS = stations.state(tb[:, None].expand(nb, S), st_all)               # (nb, S, 3) float64, CPU
+        pair_st, pair_obj, pair_R, pair_V, counts = _screen(scr, sdev, tb.to(sdev), (~doomed).to(sdev), tracked_s, (looks < 6).to(sdev),
+                                           r_det_s, RS.to(sdev, torch.float32), VS.to(sdev, torch.float32),
+                                           raan_p_s, u_p0_s, Od_s, u_dot, ci_s, si_s, a_s, per, offs, R_beam, slack, half, nb)
         dirty.zero_()
         pos = 0
         for b in range(nb):
-            t = float(tb[b])
+            t = tb_list[b]
             c_n = counts[b]
-            si, oi = cs[pos:pos + c_n], cj[pos:pos + c_n]
+            sl = slice(pos, pos + c_n)
             pos += c_n
             if c_n:
-                obj = act[oi]
+                si, obj, r_o, v_o = pair_st[sl], pair_obj[sl], pair_R[sl], pair_V[sl]
                 live = ~doomed[obj]
-                si, oi, obj = si[live], oi[live], obj[live]
+                si, obj, r_o, v_o = si[live], obj[live], r_o[live].double(), v_o[live].double()
             if c_n and len(si):
-                r_o, v_o = R[b, oi].double(), V[b, oi].double()
                 dm = dirty[obj]
                 if dm.any():                # orbit changed earlier in this block: recompute exactly
                     rr, vv = orbits.state(torch.full((int(dm.sum()),), t, dtype=DTYPE), obj[dm])
@@ -572,8 +665,15 @@ def _run_layer(job: dict) -> dict:
                 d0 = r_o - RS[b, si]
                 w = v_o - VS[b, si]
                 # ---- LiDAR + camera: detect and measure untracked fragments ------------------
-                dur_l, lo_l, hi_l = _interval_in_sphere(d0, w, r_det_all[obj], half)
-                look = (dur_l > 0) & ~tracked[obj] & (looks[obj] < 6)
+                # (only pairs whose object still needs a look: untracked with fewer than 6 scans)
+                lc = torch.nonzero(~tracked[obj] & (looks[obj] < 6)).squeeze(-1)
+                look = torch.zeros(len(obj), dtype=torch.bool)
+                if len(lc):
+                    dl_, ll_, hl_ = _interval_in_sphere(d0[lc], w[lc], r_det_all[obj[lc]], half)
+                    lo_l = torch.zeros(len(obj), dtype=DTYPE)
+                    hi_l = torch.zeros(len(obj), dtype=DTYPE)
+                    lo_l[lc], hi_l[lc] = ll_, hl_
+                    look[lc] = dl_ > 0
                 if look.any():
                     lk = torch.nonzero(look).squeeze(-1)
                     _, first = _first_unique(obj[lk])           # one look per object per step
@@ -600,12 +700,16 @@ def _run_layer(job: dict) -> dict:
                                          ("m_est", m_look[nl]), ("mat_true", mat_true[ob_l[nl]]), ("mat_est", mat_est[nl])):
                             det[key].append(val)
                 # ---- beam fire control: several rounds, a station may serve several fragments per step ----
-                dur_b, lo_b, hi_b = _interval_in_sphere(d0, w, R_beam, half)
-                inr = (dur_b >= o["min_dwell_s"]) & known[obj]
-                if inr.any():
-                    pi = torch.nonzero(inr).squeeze(-1)
+                # (only pairs whose object is known to the network)
+                kc = torch.nonzero(known[obj]).squeeze(-1)
+                pi = kc
+                if len(kc):
+                    db_, lb_, hb_ = _interval_in_sphere(d0[kc], w[kc], R_beam, half)
+                    inr_ = db_ >= o["min_dwell_s"]
+                    pi, lb_, hb_ = kc[inr_], lb_[inr_], hb_[inr_]
+                if len(pi):
                     p_si, p_obj = si[pi], obj[pi]
-                    p_lo, p_hi = t + lo_b[pi], t + hi_b[pi]
+                    p_lo, p_hi = t + lb_, t + hb_
                     p_d0, p_w = d0[pi], w[pi]
                     p_vhat = v_o[pi] / torch.linalg.norm(v_o[pi], dim=-1, keepdim=True)
                     taken = torch.zeros(len(pi), dtype=torch.bool)
@@ -653,12 +757,14 @@ def _run_layer(job: dict) -> dict:
                         dirty[cobj] = True
                         dv_given[cobj] += dv_true * 1000
                         n_shots[cobj] += 1
-                        busy_until[st] = w0[c] + fire + o["slew_s"]
+                        # this job holds share/n_chunks of the layer's real targets: the station also serves the rest
+                        busy_until[st] = w0[c] + n_chunks / float(o["target_share"]) * (fire + o["slew_s"])
                         st_fire_s[st] += fire
                         st_shots[st] += 1
                         acc["shots"] += len(st)
                         acc["energy"] += float((fire * P_W).sum())
-                        taken |= torch.isin(p_obj, cobj)
+                        shot_now[cobj] = True
+                        taken = shot_now[p_obj]
                         new = pend_first[cobj] < 0
                         pend_first[cobj] = torch.where(new, t_mid, pend_first[cobj])
                         pend_last[cobj] = t_mid
@@ -671,30 +777,36 @@ def _run_layer(job: dict) -> dict:
                             doomed[dn] = True
                             t_doom[dn] = t_mid[down]
                             t_reentry[dn] = t_mid[down] + decay_days(hp[down], apogee_alt(orbits.a[dn], orbits.e[dn])) * 86400
+                    shot_now[p_obj] = False
             if t >= next_rot * p_ref:
                 snapshot(next_rot, t)
                 next_rot += 1
-        flush(float(tb[-1]) + half)
+        flush(tb_list[-1] + half)
+        if on_gpu and bool(dirty.any()):
+            scr.copy_from(orbits, torch.nonzero(dirty).squeeze(-1))
         if _PROGRESS is not None:
-            _PROGRESS[L] = step / n_steps
+            _PROGRESS[slot] = step / n_steps
+            if _PROGRESS_CB is not None and (step // B) % 25 == 0:
+                _PROGRESS_CB()
     flush(0.0, final=True)
     while next_rot <= n_rot:
         snapshot(next_rot, next_rot * p_ref)
         next_rot += 1
     if _PROGRESS is not None:
-        _PROGRESS[L] = 1.0
+        _PROGRESS[slot] = 1.0
 
     def np_cat(d, dtype):
-        return {k: (torch.cat(v).numpy().astype(dtype) if v else np.zeros(0, dtype=dtype)) for k, v in d.items()}
+        return {k: (torch.cat(v).cpu().numpy().astype(dtype) if v else np.zeros(0, dtype=dtype)) for k, v in d.items()}
+    cpu = lambda x: x.detach().cpu().numpy()
     return dict(
-        layer=L, n=n, natural=int(nat.sum()), elapsed=time.time() - t_start, steps=n_steps,
-        base=E0.numpy(), t_detect=t_detect.numpy(), t_doom=t_doom.numpy(), t_reentry=t_reentry.numpy(),
-        mass=m_true.numpy(), mass_est=torch.exp(m_est_log).numpy(), size=d_true.numpy(), tracked=tracked.numpy(),
-        known=known.numpy(), doomed=doomed.numpy(), shots=n_shots.numpy(), dv=dv_given.numpy(), mat=mat_true.numpy(),
-        kind=kind.numpy(),
+        layer=L, n=n, natural=int(nat.sum()), elapsed=time.time() - t_start, steps=n_steps, device=str(sdev),
+        base=E0.numpy(), t_detect=cpu(t_detect), t_doom=cpu(t_doom), t_reentry=cpu(t_reentry),
+        mass=cpu(m_true), mass_est=cpu(torch.exp(m_est_log)), size=cpu(d_true), tracked=cpu(tracked),
+        known=cpu(known), doomed=cpu(doomed), shots=cpu(n_shots), dv=cpu(dv_given), mat=cpu(mat_true),
+        kind=cpu(kind),
         seg=np_cat(seg, np.float64), det=np_cat(det, np.float64),
-        stations=dict(a=st_el.a.numpy(), i=st_el.i.numpy(), raan=st_el.raan.numpy(), M0=st_el.M0.numpy(),
-                      plane=st_plane.numpy(), fire_s=st_fire_s.numpy(), shots=st_shots.numpy()),
+        stations=dict(a=cpu(st_el.a), i=cpu(st_el.i), raan=cpu(st_el.raan), M0=cpu(st_el.M0),
+                      plane=cpu(st_plane), fire_s=cpu(st_fire_s), shots=cpu(st_shots)),
         timeline=timeline, energy_J=acc["energy"], shots_total=acc["shots"],
     )
 
@@ -702,16 +814,65 @@ def _run_layer(job: dict) -> dict:
 # ----------------------------------------------------------------------
 # the whole network
 # ----------------------------------------------------------------------
+def _free_memory_gb():
+    """Free physical memory in GB (None if unknown)."""
+    try:
+        import psutil
+        return psutil.virtual_memory().available / 1e9
+    except Exception:
+        pass
+    try:
+        import ctypes
+
+        class MS(ctypes.Structure):
+            _fields_ = [("dwLength", ctypes.c_ulong), ("dwMemoryLoad", ctypes.c_ulong), ("ullTotalPhys", ctypes.c_ulonglong),
+                        ("ullAvailPhys", ctypes.c_ulonglong), ("ullTotalPageFile", ctypes.c_ulonglong),
+                        ("ullAvailPageFile", ctypes.c_ulonglong), ("ullTotalVirtual", ctypes.c_ulonglong),
+                        ("ullAvailVirtual", ctypes.c_ulonglong), ("ullAvailExtendedVirtual", ctypes.c_ulonglong)]
+        m = MS()
+        m.dwLength = ctypes.sizeof(MS)
+        if ctypes.windll.kernel32.GlobalMemoryStatusEx(ctypes.byref(m)):
+            return m.ullAvailPhys / 1e9
+    except Exception:
+        pass
+    try:
+        return os.sysconf("SC_AVPHYS_PAGES") * os.sysconf("SC_PAGE_SIZE") / 1e9
+    except Exception:
+        return None
+
+
+WORKER_GB = 0.38            # peak memory of one worker process (PyTorch + one chunk of targets), measured
+
+
 def _run_jobs(jobs, workers=None, progress=None):
     L = len(jobs)
+    if L and jobs[0].get("device", "cpu") != "cpu":         # one GPU: run the layers one after another, here
+        global _PROGRESS, _PROGRESS_CB
+        shared = [0.0] * L
+        _PROGRESS, _PROGRESS_CB = shared, ((lambda: progress(list(shared))) if progress else None)
+        try:
+            res = [None] * L
+            for k in sorted(range(L), key=lambda k: -len(jobs[k]["mass"])):
+                res[k] = run_layer(jobs[k])
+                if progress:
+                    progress(list(shared))
+            torch.cuda.empty_cache()
+            return res
+        finally:
+            _PROGRESS, _PROGRESS_CB = None, None
     ctx = mp.get_context("spawn")
     shared = ctx.Array("d", max(L, 1), lock=False)
     if workers is None:
         workers = min(L, max(1, (os.cpu_count() or 2) - 2), 12)
-    order = sorted(range(L), key=lambda k: -len(jobs[k]["mass"]))      # biggest layers first
+        free = _free_memory_gb()
+        if free is not None:                       # never start more workers than the free memory holds
+            workers = max(1, min(workers, int((free - 0.3) / WORKER_GB)))
+    # workers run single-threaded; without this every worker's BLAS reserves buffers for all CPU threads
+    for var in ("OMP_NUM_THREADS", "OPENBLAS_NUM_THREADS", "MKL_NUM_THREADS"):
+        os.environ[var] = "1"
+    order = sorted(range(L), key=lambda k: -len(jobs[k]["mass"]))      # biggest jobs first
     res = [None] * L
     if workers <= 1 or L == 1:
-        global _PROGRESS
         _PROGRESS = shared
         try:
             for k in order:
@@ -738,7 +899,31 @@ def _f(x):
     return x if math.isfinite(x) else None
 
 
-def simulate(cat, opts: dict | None = None, out_dir: Path | str | None = None, workers: int | None = None, progress=None):
+def _combine_chunks(parts):
+    """Merge the chunk results of one layer back into a single layer result (objects in chunk order)."""
+    if len(parts) == 1:
+        return parts[0]
+    off = np.concatenate([[0], np.cumsum([p["n"] for p in parts])])
+    out = dict(layer=parts[0]["layer"], n=int(off[-1]), natural=sum(p["natural"] for p in parts),
+               elapsed=max(p["elapsed"] for p in parts), steps=parts[0]["steps"],
+               energy_J=sum(p["energy_J"] for p in parts), shots_total=sum(p["shots_total"] for p in parts))
+    for key in ("base", "t_detect", "t_doom", "t_reentry", "mass", "mass_est", "size", "tracked", "known", "doomed",
+                "shots", "dv", "mat", "kind"):
+        out[key] = np.concatenate([p[key] for p in parts])
+    for grp in ("seg", "det"):
+        out[grp] = {k: np.concatenate([p[grp][k] + (off[c] if k == "obj" else 0) for c, p in enumerate(parts)])
+                    for k in parts[0][grp]}
+    st = dict(parts[0]["stations"])
+    st["fire_s"] = sum(p["stations"]["fire_s"] for p in parts)
+    st["shots"] = sum(p["stations"]["shots"] for p in parts)
+    out["stations"] = st
+    out["timeline"] = [{k: (rows[0][k] if k in ("rotation", "t_h") else sum(r[k] for r in rows)) for k in rows[0]}
+                       for rows in zip(*(p["timeline"] for p in parts))]
+    return out
+
+
+def simulate(cat, opts: dict | None = None, out_dir: Path | str | None = None, workers: int | None = None, progress=None,
+             device: str | None = None):
     """Run the beam network over every LEO debris object and dead satellite (plus the added untracked debris).
 
     Returns the JSON-ready meta (options, population, summary, per-layer results, timeline, stations).
@@ -754,13 +939,32 @@ def simulate(cat, opts: dict | None = None, out_dir: Path | str | None = None, w
     pop = build_population(cat, o)
     alts, assign, layers = plan_layers(pop["alt"], o)
     p_ref = 2 * math.pi / math.sqrt(MU / (RE + REF_ALT_KM) ** 3)
-    members = [np.nonzero(assign == k)[0] for k in range(len(layers))]
-    jobs = [dict(layer=k, alt_km=lay["alt_km"], planes=lay["planes"], per_plane=lay["per_plane"], opts=o, p_ref=p_ref,
-                 el=pop["el"][m], mass=pop["mass"][m], diam=pop["diam"][m], tracked=pop["tracked"][m], kind=pop["kind"][m])
-            for (k, lay), m in zip(enumerate(layers), members)]
-    res = _run_jobs(jobs, workers, progress)
-    meta, arrays = _merge(o, layers, members, res, pop, p_ref)
+    # big layers are split into interleaved chunks that run in parallel (each chunk is a random share of the
+    # layer's targets and sees the layer's whole station network; station time is shared between the chunks)
+    dev = resolve_device(device or ("cuda" if o["compute"] == "gpu" else "cpu"))
+    rng = np.random.default_rng(int(o["seed"]))
+    jobs, order = [], []
+    for k, lay in enumerate(layers):
+        m = rng.permutation(np.nonzero(assign == k)[0])
+        # CPU: split big layers over the cores. GPU: run every layer whole (one big batch per step)
+        n_chunks = 1 if dev != "cpu" else max(1, int(math.ceil(len(m) / CHUNK_MAX)))
+        parts = [m[c::n_chunks] for c in range(n_chunks)]
+        order.append(np.concatenate(parts) if parts else m)
+        for c, part in enumerate(parts):
+            jobs.append(dict(layer=k, chunk=c, chunks=n_chunks, slot=len(jobs), device=dev, alt_km=lay["alt_km"], planes=lay["planes"],
+                             per_plane=lay["per_plane"], opts=o, p_ref=p_ref, el=pop["el"][part], mass=pop["mass"][part],
+                             diam=pop["diam"][part], tracked=pop["tracked"][part], kind=pop["kind"][part]))
+    job_layer = np.array([j["layer"] for j in jobs])
+
+    def per_layer(fr):          # progress per layer = mean over its chunks
+        if progress:
+            fr = np.asarray(fr)
+            progress([float(fr[job_layer == k].mean()) for k in range(len(layers))])
+    res = _run_jobs(jobs, workers, per_layer)
+    res = [_combine_chunks([r for r, j in zip(res, jobs) if j["layer"] == k]) for k in range(len(layers))]
+    meta, arrays = _merge(o, layers, order, res, pop, p_ref)
     meta["summary"]["compute_s"] = time.time() - t0
+    meta["summary"]["device"] = dev if dev == "cpu" else torch.cuda.get_device_name(0)
     if out_dir is not None:
         write_run(Path(out_dir), meta, arrays)
     return meta
@@ -874,7 +1078,9 @@ def _merge(o, layers, members, res, pop, p_ref):
                                   found=int((m & known).sum()), mass_t=_f(mass[m].sum() / 1000),
                                   mass_removed_t=_f(mass[m & doomed].sum() / 1000), median_mass_kg=_f(np.median(mass[m]))))
     summary = dict(
-        objects_total=N, fragments_total=n_deb, debris_total=n_deb, dead_total=n_dead, simulated=N, sampled=False,
+        objects_total=N, fragments_total=n_deb, debris_total=n_deb, dead_total=n_dead, simulated=N,
+        sampled=bool(pop["counts"]["share"] < 1), share=pop["counts"]["share"], weight=1.0 / pop["counts"]["share"],
+        objects_full=pop["counts"]["total"],
         population=pop["counts"], kinds=kinds,
         tracked=int(tracked.sum()), untracked_total=int((~tracked).sum()), untracked_debris=int(((~tracked) & is_deb).sum()),
         layers=L, stations=S_tot, period_min=p_ref / 60, ref_alt_km=REF_ALT_KM, rotations=int(o["rotations"]),
@@ -888,15 +1094,16 @@ def _merge(o, layers, members, res, pop, p_ref):
         rotations_to_50=rot_to(timeline, 0.5, n_deb, "doomed_debris"), rotations_to_90=rot_to(timeline, 0.9, n_deb, "doomed_debris"),
         rotations_to_99=rot_to(timeline, 0.99, n_deb, "doomed_debris"),
         untracked_detected=int(((~tracked) & known).sum()), untracked_removed=int(((~tracked) & doomed).sum()),
-        shots=int(sum(r["shots_total"] for r in res)), passes=int(len(segments)),
-        energy_MWh=sum(r["energy_J"] for r in res) / 3.6e9,
+        # beam work for the whole population (each simulated target stands for 1/share real ones)
+        shots=int(round(sum(r["shots_total"] for r in res) / pop["counts"]["share"])), passes=int(len(segments)),
+        energy_MWh=sum(r["energy_J"] for r in res) / 3.6e9 / pop["counts"]["share"],
         mean_dv_per_fragment=_f(dv[fired & is_deb].mean()) if (fired & is_deb).any() else 0.0,
         mean_shots_per_fragment=_f(n_shots[fired & is_deb].mean()) if (fired & is_deb).any() else 0.0,
         mass_error_single_look=_f(np.median(err[deb_det])) if deb_det.any() else None,
         mass_error_single_look_dead=_f(np.median(err[~deb_det])) if (~deb_det).any() else None,
         mass_error_fused=_f(np.median(fused_err)) if len(fused_err) else None,
         reentry_days_median=_f(np.median((t_reentry[fired] - t_doom[fired]) / 86400)) if fired.any() else None,
-        station_duty=_f(st_fire.mean() / T_run) if len(st_fire) else 0.0,
+        station_duty=_f(st_fire.mean() / T_run / pop["counts"]["share"]) if len(st_fire) else 0.0,
         layer_compute_s=max((r["elapsed"] for r in res), default=0.0),
     )
     bins = [0, 0.5, 2, 5, 20, 200, 1e12]

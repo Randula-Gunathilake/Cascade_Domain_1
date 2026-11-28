@@ -458,9 +458,10 @@ const BEAM_TARGETS = [
   ["untracked_mass_median_kg", "Untracked mass, median", 0.05, 20, 0.05, " kg"],
   ["untracked_mass_sigma", "Untracked mass, random spread", 0.2, 2.5, 0.1, ""],
   ["untracked_seed", "Untracked mass, random seed", 1, 99, 1, ""],
+  ["target_share", "Share of targets simulated (faster)", 0.01, 1, 0.01, ""],
 ];
 const BEAM_CONTROLS = [
-  ["stations_total", "Stations in total", 60, 1500, 10, ""],
+  ["stations_total", "Stations in total", 1, 1500, 1, "", "num"],
   ["layers", "Altitude layers", 1, 12, 1, ""],
   ["allocation", "Stations per layer", "select", [["debris", "More where there is more debris"], ["even", "Same in every layer"]]],
   ["inclination_deg", "Station inclination", 40, 100, 1, "°"],
@@ -470,18 +471,23 @@ const BEAM_CONTROLS = [
   ["lidar_range_km", "LiDAR range", 100, 500, 10, " km"],
   ["classify_accuracy", "Material classifier accuracy", 0.5, 0.99, 0.01, ""],
   ["rotations", "Orbits to simulate", 10, 200, 10, ""],
+  ["compute", "Run on", "select", [["cpu", "CPU cores (parallel)"], ["gpu", "NVIDIA GPU (CUDA)"]]],
 ];
 
+const PCT_KEYS = new Set(["classify_accuracy", "target_share"]);
+
 function beamControlsHtml(list, o) {
-  const fmtV = (key, v, unit) => (key === "classify_accuracy" ? Math.round(v * 100) + "%" : (+v).toLocaleString() + unit);
+  const fmtV = (key, v, unit) => (PCT_KEYS.has(key) ? Math.round(v * 100) + "%" : (+v).toLocaleString() + unit);
   return list.map((c) => {
     const [k, label] = c;
     if (c[2] === "select") {
       return `<span>${label}</span><select data-k="${k}" class="bm-in">${c[3].map(([v, t]) =>
         `<option value="${v}" ${String(o[k]) === String(v) ? "selected" : ""}>${t}</option>`).join("")}</select><span></span>`;
     }
-    const [, , mn, mx, st, unit] = c;
-    return `<span>${label}</span><input class="bm-in" type="range" data-k="${k}" min="${mn}" max="${mx}" step="${st}" value="${o[k]}"><span class="mono" id="bm-v-${k}">${fmtV(k, o[k], unit)}</span>`;
+    const [, , mn, mx, st, unit, num] = c;
+    const out = num ? `<input class="bm-num mono" type="number" data-k="${k}" min="${mn}" max="${mx}" step="${st}" value="${o[k]}" title="Type an exact number">`
+                    : `<span class="mono" id="bm-v-${k}">${fmtV(k, o[k], unit)}</span>`;
+    return `<span>${label}</span><input class="bm-in" type="range" data-k="${k}" min="${mn}" max="${mx}" step="${st}" value="${o[k]}">${out}`;
   }).join("");
 }
 
@@ -491,9 +497,11 @@ function beamProgressHtml(B) {
     return `<div class="empty"><div class="spinner" style="margin:0 auto 10px"></div>Starting the beam simulation.</div>`;
   }
   const done = P.p.reduce((a, b) => a + b, 0) / P.p.length;
-  const label = P.status === "queued" ? "Waiting for the previous run to finish" : P.status === "loading" ? "Loading the playback files" :
+  const label = P.status === "queued" ? (P.secs > 3 ? "Waiting for the previous run to finish" : "Starting") :
+    P.status === "loading" ? "Loading the playback files" :
     `Simulating every pass, LiDAR scan and beam shot: ${(done * 100).toFixed(0)}% after ${Math.round(P.secs)} s`;
-  return `<div class="card"><div class="hint" style="margin-bottom:8px">${label}. Each layer runs in parallel on its own CPU core.</div>
+  const how = B.opts.compute === "gpu" ? "On the GPU the layers run one after another." : "On the CPU the layers run in parallel, big ones split over the cores.";
+  return `<div class="card"><div class="hint" style="margin-bottom:8px">${label}. ${how}</div>
     ${P.p.map((f, k) => `<div class="prog-row"><span class="mono">Layer ${k + 1}</span><div class="bar-surv"><div style="width:${(f * 100).toFixed(1)}%;background:${LAYER_COLS[k % LAYER_COLS.length]}"></div></div><span class="mono">${(f * 100).toFixed(0)}%</span></div>`).join("")}</div>`;
 }
 
@@ -514,24 +522,44 @@ export function renderBeam(app) {
     <div class="hint">Untracked debris = ${(+o.untracked_multiple).toFixed(1)} x the tracked debris. The CSV's own untracked debris count first;
       the rest are added as copies of real tracked debris orbits (same CSV altitude, slightly spread) with a random mass
       (log-normal: median ${o.untracked_mass_median_kg} kg, spread ${o.untracked_mass_sigma}, seed ${o.untracked_seed}).</div>
+    <div class="hint">${o.target_share < 1 ? `Simulating a ${Math.round(o.target_share * 100)}% random sample of every group: about ${Math.round(o.target_share * 100)}% of the run time. Each simulated object stands for ${(1 / o.target_share).toFixed(1)} real ones.` : "All targets are simulated. Lower the share of targets for a quicker run."}</div>
     <h3>Network and beam</h3>
     <div class="formgrid">${beamControlsHtml(BEAM_CONTROLS, o)}</div>
-    <div class="hint">About ${o.stations_total} stations in ${o.layers} layers. Push on a target: ${F} N. A new setting runs the full
-      simulation on the server: allow a few minutes (more targets or orbits take longer).</div>
+    <div class="hint">About ${o.stations_total} station${o.stations_total > 1 ? "s" : ""} in ${Math.min(o.layers, o.stations_total)}
+      layer${Math.min(o.layers, o.stations_total) > 1 ? "s" : ""} (each layer needs at least one station). Push on a target: ${F} N.
+      A new setting runs the full simulation on the server: a few minutes, longer with more targets or orbits.
+      On the CPU big layers are split into parallel jobs (each needs about 0.4 GB of free memory); on the GPU each layer
+      runs whole, one after another. Both take about 5 minutes for 1 layer of 60 stations: the minute-by-minute fire
+      control runs on the CPU either way, the GPU speeds up propagating and screening every object.</div>
     <div class="run-row"><button class="primary" id="bm-run" ${B.loading ? "disabled" : ""}>Run beam simulation</button><button id="bm-watch" ${B.result ? "" : "disabled"}>Watch in 3D</button></div>
     <div id="bm-out">${B.loading ? beamProgressHtml(B) : B.error ? `<div class="empty">${B.error}</div>` : ""}</div>`;
   const slot = $("#bm-closeup-slot");
   if (slot && app.beamCloseUp) slot.appendChild(app.beamCloseUp.el);
+  const gpuOpt = $('#tab-beam select[data-k="compute"] option[value="gpu"]');
+  if (gpuOpt) {
+    gpuOpt.disabled = !B.gpu;
+    gpuOpt.textContent = B.gpu ? `GPU: ${B.gpu}` : "GPU (start the server from .venv-gpu)";
+  }
   $$("#tab-beam .bm-in").forEach((inp) => {
     const spec = [...BEAM_TARGETS, ...BEAM_CONTROLS].find((c) => c[0] === inp.dataset.k);
     const upd = () => {
       const k = inp.dataset.k;
       o[k] = spec[2] === "select" ? (isNaN(+inp.value) ? inp.value : +inp.value) : +inp.value;
       const v = $("#bm-v-" + k);
-      if (v) v.textContent = k === "classify_accuracy" ? Math.round(o[k] * 100) + "%" : (+o[k]).toLocaleString() + spec[5];
+      if (v) v.textContent = PCT_KEYS.has(k) ? Math.round(o[k] * 100) + "%" : (+o[k]).toLocaleString() + spec[5];
     };
-    inp.oninput = upd;
+    inp.oninput = () => {
+      upd();
+      const nb = $(`#tab-beam .bm-num[data-k="${inp.dataset.k}"]`);
+      if (nb) nb.value = inp.value;
+    };
     inp.onchange = () => { upd(); if (!B.loading) renderBeam(app); };
+  });
+  $$("#tab-beam .bm-num").forEach((nb) => {
+    nb.onchange = () => {
+      o[nb.dataset.k] = Math.round(Math.min(+nb.max, Math.max(+nb.min, +nb.value || +nb.min)));
+      if (!B.loading) renderBeam(app);
+    };
   });
   $("#bm-run").onclick = () => app.runBeam();
   $("#bm-watch").onclick = () => B.result && app.enterBeam(B.result);
@@ -555,8 +583,11 @@ function renderBeamResult(app, r) {
         <div class="surv good">${(s.debris_share * 100).toFixed(1)}%</div>
         <div class="bar-surv"><div style="width:${(s.debris_share * 100).toFixed(1)}%"></div></div>
         <div class="d muted">${fmtInt(s.debris_removed)} of ${fmtInt(s.debris_total)} debris objects sent to re-entry, plus
-          ${fmtInt(s.dead_removed)} of ${fmtInt(s.dead_total)} dead satellites. All ${fmtInt(s.objects_total)} targets simulated, none sampled.
-          Median ${fmtNum(s.reentry_days_median)} days from the last pass to burn-up.</div></div>
+          ${fmtInt(s.dead_removed)} of ${fmtInt(s.dead_total)} dead satellites. ${s.sampled
+            ? `A ${pct(s.share)} sample: ${fmtInt(s.objects_total)} of ${fmtInt(s.objects_full)} targets simulated, each standing for ${fmtNum(s.weight)} real ones (station time scaled to match). The percentages hold for all of LEO; counts are of the sample.`
+            : `All ${fmtInt(s.objects_total)} targets simulated, none sampled.`}
+          Median ${fmtNum(s.reentry_days_median)} days from the last pass to burn-up.
+          Computed in ${fmtInt(s.compute_s)} s on ${s.device === "cpu" || !s.device ? "the CPU" : "the GPU (" + s.device + ")"}.</div></div>
       <div class="kpi"><div class="k">Half of the debris</div><div class="v">${s.rotations_to_50 ?? "n/a"}</div><div class="d muted">${orbitTxt(s.rotations_to_50)}</div></div>
       <div class="kpi"><div class="k">90% of the debris</div><div class="v">${s.rotations_to_90 ?? "n/a"}</div><div class="d muted">${orbitTxt(s.rotations_to_90)}</div></div>
       <div class="kpi"><div class="k">Untracked found by LiDAR</div><div class="v">${fmtInt(s.untracked_detected)}</div><div class="d muted">of ${fmtInt(s.untracked_total)}; ${fmtInt(s.untracked_removed)} removed</div></div>
