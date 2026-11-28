@@ -1,6 +1,6 @@
 # Junk Jam - simulation results
 
-_Generated 2026-11-28 11:40 from satellites.csv (500,000 objects) with the PyTorch simulator. Parameters: defaults unless listed below._
+_Generated 2026-11-28 14:43 from satellites.csv (500,000 objects) with the PyTorch simulator. Parameters: defaults unless listed below._
 
 ## Headline numbers
 
@@ -94,28 +94,49 @@ Optimised targeting: 12,717 losses vs 13,109 with untargeted removal.
 | GRAVEYARD 36100 km / 0.0° | Kourou (French Guiana) | +0 min | 21/21 | 12.82 | 98.11% | 1 in 49,864,708 | 99.998% |
 | SSO 700 km / 98.2° | Sriharikota (India) | +0 min | 16/21 | 9.67 | 98.11% | 1 in 1,275,110 | 99.654% |
 
-## Plasma-beam network: clearing one LEO shell
+## Plasma-beam network: clearing all of LEO
 
-72 beam stations (8 planes of 9, 82 deg) planted at 800 km, 250 kW beams, 15 N push on target, 200 km beam range, 250 km LiDAR range.
+529 beam stations in 9 altitude layers (equal slices of the CSV altitude range, 234 to 2000 km), 82 deg, 250 kW beams, 15 N push on target, 200 km beam range, 250 km LiDAR range. Every target is simulated (none sampled).
+
+| Targets (satellites.csv, LEO) | Objects |
+|---|---:|
+| Tracked debris (CSV mass and altitude) | 168,033 |
+| Untracked debris in the CSV | 21,967 |
+| Untracked debris added (1.0 x tracked, log-normal mass: median 2.0 kg, spread 1.3, seed 11) | 146,066 |
+| Dead satellites (CSV mass and altitude; 5,867 untracked) | 42,000 |
+| Total | 378,066 |
 
 | Metric | Value |
 |---|---:|
-| Fragments in the 750-850 km shell | 34,547 |
-| Removed after 100 orbits (7.0 days) | 33,675 (97.5%) |
-| 50% cleared | orbit 10 (0.7 days) |
-| 90% cleared | orbit 37 (2.6 days) |
-| Untracked fragments found by LiDAR | 4,197 of 4,197 |
-| Mass estimate error, one scan / network fused | 36% / 18% |
-| Beam shots | 183,816 |
-| Average push per removed fragment | 263 m/s over 4.7 shots |
-| Beam energy used | 189 MWh |
-| Median time from final shot to re-entry | 4.6 days |
-| Left in the shell (over 20 kg) | 872 (510) |
+| Debris sent to re-entry after 100 orbits (7.0 days) | 322,515 of 336,066 (96.0%) |
+| Dead satellites brought down | 121 of 42,000 |
+| 50% of the debris | orbit 9 (0.6 days) |
+| 90% of the debris | orbit 48 (3.4 days) |
+| 99% of the debris | not reached |
+| Untracked objects found by LiDAR | 173,582 of 173,900 |
+| Mass estimate error, one scan / network fused | 36% / 17% |
+| Beam shots (passes) | 3,974,977 (1,570,461) |
+| Beam energy used | 5,473 MWh |
+| Debris left (over 20 kg) | 13,551 (5,810) |
+| Compute time | 347 s |
 
-| Mass class | In shell | Removed |
+| Altitude band | Stations | Debris | Dead satellites | Debris cleared | 90% at orbit |
+|---|---:|---:|---:|---:|---:|
+| 234 to 430 km | 30 | 2,237 | 146 | 99.7% | 18 |
+| 430 to 626 km | 72 | 49,181 | 8,323 | 99.6% | 20 |
+| 626 to 822 km | 120 | 112,210 | 15,638 | 99.2% | 25 |
+| 822 to 1019 km | 81 | 65,070 | 6,953 | 96.8% | 45 |
+| 1019 to 1215 km | 72 | 54,090 | 5,419 | 93.9% | 70 |
+| 1215 to 1411 km | 64 | 45,995 | 4,864 | 89.1% | not reached |
+| 1411 to 1607 km | 30 | 3,106 | 228 | 75.0% | not reached |
+| 1607 to 1804 km | 30 | 2,203 | 219 | 70.4% | not reached |
+| 1804 to 2000 km | 30 | 1,974 | 210 | 66.2% | not reached |
+
+| Mass class | Targets | Removed |
 |---|---:|---:|
-| < 0.5 kg | 4,880 | 4,871 |
-| 0.5-2 kg | 11,910 | 11,893 |
-| 2-5 kg | 9,250 | 9,207 |
-| 5-20 kg | 7,229 | 6,935 |
-| > 20 kg | 1,278 | 769 |
+| < 0.5 kg | 47,666 | 47,593 |
+| 0.5-2 kg | 120,137 | 119,737 |
+| 2-5 kg | 87,413 | 86,211 |
+| 5-20 kg | 67,681 | 61,617 |
+| 20-200 kg | 14,852 | 7,473 |
+| > 200 kg | 40,317 | 5 |
