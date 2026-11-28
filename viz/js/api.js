@@ -61,6 +61,20 @@ export const api = {
     if (l) return l;
     throw new Error("offline: start server.py to plan other launches");
   },
+  async beamDefaults() {
+    if (this.live) return (await fetch("/api/beam-defaults")).json();
+    return null;
+  },
+  /** Precomputed default run (instant), written by run_simulation.py. */
+  async beamPrecomputed() {
+    const r = await fetch("data/beam_default.json", { cache: "no-store" });
+    if (!r.ok) throw new Error("No precomputed beam run. Run: python run_simulation.py");
+    return r.json();
+  },
+  async beam(opts) {
+    if (this.live) return this._post("/api/beam", { beam: opts });
+    return this.beamPrecomputed();
+  },
   async objectsBin() {
     const [meta, buf] = await Promise.all([
       fetch("data/objects_meta.json").then((r) => r.json()),

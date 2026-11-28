@@ -22,6 +22,7 @@ from .data import BANDS, ROOT, SIZES, STATUSES, load_catalog, summarize
 from .encounter import PRESETS, run_encounter
 from .kessler import ShellModel, project
 from .launch import SITES, TARGETS, plan_launch
+from . import beam as beam_net
 from .orbits import RE
 from .risk import Environment, adr_targets, cam_tradeoff_curve, fleet_risk
 from .uncertainty import monte_carlo_cloud
@@ -41,6 +42,17 @@ def _clean(o):
         o = o.item()
     if isinstance(o, float):
         return o if math.isfinite(o) else None
+    return o
+
+
+def _round(o, sig=7):
+    """Round floats to `sig` significant digits (keeps big playback payloads small)."""
+    if isinstance(o, dict):
+        return {k: _round(v, sig) for k, v in o.items()}
+    if isinstance(o, list):
+        return [_round(v, sig) for v in o]
+    if isinstance(o, float):
+        return float(f"{o:.{sig}g}")
     return o
 
 
@@ -182,6 +194,21 @@ class SimService:
 
     def launch_options(self):
         return dict(sites=SITES, targets=TARGETS)
+
+    def beam(self, opts: dict | None = None):
+        """Plasma-beam network clearing one LEO shell (see sim/beam.py)."""
+        kw = {k: v for k, v in (opts or {}).items() if k in beam_net.DEFAULTS and v is not None}
+        kw["sample"] = int(min(max(int(kw.get("sample", beam_net.DEFAULTS["sample"])), 500), 8000))
+        kw["rotations"] = int(min(max(int(kw.get("rotations", beam_net.DEFAULTS["rotations"])), 5), 200))
+        key = ("beam", json.dumps(kw, sort_keys=True))
+
+        def run():
+            with self.lock:
+                return _round(_clean(beam_net.simulate(self.cat, kw)))
+        return self.cache.get_or(key, run)
+
+    def beam_defaults(self):
+        return dict(defaults=beam_net.DEFAULTS, materials=[m[0] for m in beam_net.MATERIALS])
 
     def lever_sensitivity(self, p: SimParams):
         """One lever at a time on top of business-as-usual: satellites saved over the projection."""

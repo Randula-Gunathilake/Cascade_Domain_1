@@ -165,6 +165,73 @@ export function makeStation() {
   return g;
 }
 
+/**
+ * Plasma-beam station: hexagonal bus, beam director (telescope + primary mirror) on +z,
+ * LiDAR dome and camera beside it, radiators and solar arrays, crosslink dish on -z.
+ */
+export function makeBeamStation() {
+  const g = new THREE.Group();
+  const white = std(0xe2e8f0, { metalness: 0.35, roughness: 0.5 });
+  const dark = std(0x334155, { metalness: 0.6, roughness: 0.4 });
+  const bus = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.22, 0.42, 6), white);
+  bus.rotation.x = Math.PI / 2;
+  bus.name = "bus";
+  g.add(bus);
+  const band = new THREE.Mesh(new THREE.CylinderGeometry(0.225, 0.225, 0.06, 6), std(0x7c3aed, { emissive: 0x4c1d95, emissiveIntensity: 0.8 }));
+  band.rotation.x = Math.PI / 2;
+  band.position.z = 0.12;
+  g.add(band);
+  // beam director: tube + primary mirror + glowing emitter
+  const tube = new THREE.Mesh(new THREE.CylinderGeometry(0.15, 0.17, 0.5, 24, 1, true), std(0x1e293b, { side: THREE.DoubleSide, metalness: 0.7 }));
+  tube.rotation.x = Math.PI / 2;
+  tube.position.z = 0.46;
+  tube.name = "emitter";
+  g.add(tube);
+  const mirror = new THREE.Mesh(new THREE.CircleGeometry(0.145, 32), new THREE.MeshStandardMaterial({ color: 0xc4b5fd, metalness: 1, roughness: 0.08, emissive: 0x5b21b6, emissiveIntensity: 0.35 }));
+  mirror.position.z = 0.25;
+  mirror.name = "mirror";
+  g.add(mirror);
+  const emitter = new THREE.Mesh(new THREE.SphereGeometry(0.035, 16, 12), new THREE.MeshBasicMaterial({ color: 0xc4b5fd }));
+  emitter.position.z = 0.7;
+  emitter.name = "glow";
+  g.add(emitter);
+  // LiDAR dome and camera
+  const lidar = new THREE.Mesh(new THREE.SphereGeometry(0.075, 20, 12, 0, Math.PI * 2, 0, Math.PI / 2), std(0x10b981, { emissive: 0x065f46, emissiveIntensity: 0.6, metalness: 0.2 }));
+  lidar.position.set(0.0, 0.22, 0.1);
+  lidar.name = "lidar";
+  g.add(lidar);
+  const cam = new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.035, 0.12, 16), dark);
+  cam.rotation.x = Math.PI / 2;
+  cam.position.set(0.16, 0.16, 0.25);
+  cam.name = "camera";
+  g.add(cam);
+  // radiators (heat from the beam) and solar arrays
+  const radMat = std(0xf8fafc, { metalness: 0.1, roughness: 0.85, side: THREE.DoubleSide });
+  for (const s of [-1, 1]) {
+    const rad = new THREE.Mesh(new THREE.BoxGeometry(0.012, 0.36, 0.5), radMat);
+    rad.position.set(s * 0.32, 0, -0.05);
+    if (s > 0) rad.name = "radiator";
+    g.add(rad);
+    const arm = new THREE.Mesh(new THREE.CylinderGeometry(0.012, 0.012, 0.3), std(0xcbd5e1));
+    arm.rotation.z = Math.PI / 2;
+    arm.position.set(s * 0.45, 0, -0.12);
+    g.add(arm);
+    const pm = new THREE.MeshStandardMaterial({ map: panelTexture(false), side: THREE.DoubleSide, emissive: 0x0b2a66, emissiveIntensity: 0.5 });
+    const panel = new THREE.Mesh(new THREE.BoxGeometry(0.7, 0.012, 0.32), pm);
+    panel.position.set(s * 0.95, 0, -0.12);
+    if (s < 0) panel.name = "array";
+    g.add(panel);
+  }
+  // crosslink dish (shares targets with the network)
+  const dish = new THREE.Mesh(new THREE.SphereGeometry(0.1, 20, 10, 0, Math.PI * 2, 0, Math.PI / 2.8), std(0xf1f5f9, { side: THREE.DoubleSide, metalness: 0.2 }));
+  dish.rotation.x = -Math.PI / 2;
+  dish.position.z = -0.3;
+  dish.name = "link";
+  g.add(dish);
+  g.userData.kind = "beamstation";
+  return g;
+}
+
 /** Active Debris Removal servicer tug with robotic arm and capture claw. */
 export function makeTug() {
   const g = new THREE.Group();

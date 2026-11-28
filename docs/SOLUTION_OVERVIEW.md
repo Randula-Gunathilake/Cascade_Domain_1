@@ -60,6 +60,31 @@ Message: **launching through the junk is safe if you plan it.** Park low, pick a
 in minutes. The danger is *staying* there (0.2%/yr at 550 km), which is what shields, sensors and removal fix.
 Use the side view in the pitch. It is the brief's own cross-section diagram, brought to life.
 
+## Clearing a whole shell: the plasma-beam network
+
+A second, more ambitious layer for SWEEP. 72 beam stations are planted in the busiest shell (750 to 850 km,
+34,547 fragments). Each station:
+
+1. **Finds** fragments: the catalogue for tracked ones; for the 4,140 untracked ones a LiDAR scan (size and shape)
+   plus a camera (material: aluminium, composite, insulation foil, titanium or steel) gives a mass estimate.
+2. **Shares** every detection and scan over laser crosslinks, so the whole network knows the fragment and the
+   fused mass estimate improves (error from about 36% to 18%).
+3. **Pushes**: short beam pulses blow a thin plasma plume off the fragment; the recoil slows it. A station fires only
+   when the push points backwards along the fragment's motion, and only as long as the mass estimate says is needed.
+4. **Drops** it: once the perigee is below 200 km the atmosphere takes over and the fragment burns up within days.
+
+| Result (defaults, PyTorch simulation) | Value |
+|---|---|
+| Half the shell cleared | orbit 10 (17 hours) |
+| 90% cleared | orbit 37 (2.6 days) |
+| After 100 orbits (7 days) | 97.5% of fragments committed to re-entry |
+| Untracked fragments found | all of them |
+| Left over | mostly pieces over 20 kg, handed to removal tugs |
+| Beam energy | about 190 MWh |
+
+Talking point: **collision avoidance cannot handle untracked fragments, but a network that can see them up close
+and push them down removes the threat at its source.**
+
 ## 7-minute pitch outline (scored on research, creativity, feasibility, presentation)
 
 | Time | Content | Show |

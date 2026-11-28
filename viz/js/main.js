@@ -7,7 +7,8 @@ import { ObjectCloud, PALETTE, BANDS, STATUSES, SIZES } from "./cloud.js";
 import { RE, KM, positionAt, orbitTrack, toScene, offsetToScene, gmst, fmtTime, exaggerate } from "./kepler.js";
 import { makeEarth, makeSatellite, makeDebris, makeStation, makeTug, screenScale } from "./models.js";
 import { ParamPanel, $, $$, fmtNum } from "./ui.js";
-import { renderOverview, renderObject, renderRisk, renderFuture, renderADR, renderEncounter, renderEncounterResult, renderLaunch } from "./tabs.js";
+import { renderOverview, renderObject, renderRisk, renderFuture, renderADR, renderEncounter, renderEncounterResult, renderLaunch, renderBeam } from "./tabs.js";
+import { BeamView, SensorFeed } from "./beamview.js";
 import { EncounterLab } from "./lab.js";
 import { LaunchView, SideView } from "./launchview.js";
 import { CloseUp } from "./closeup.js";
@@ -63,6 +64,7 @@ scene.add(earth);
 const lab = new EncounterLab(renderer.domElement);
 const launchView = new LaunchView(scene, earth);
 const sideView = new SideView($("#sideview"), (u) => { launchView.u = u; });
+const beamView = new BeamView(scene, earth);
 
 // ------------------------------------------------------------------ state
 const SPEEDS = [1, 10, 60, 600, 3600, 21600];
@@ -77,6 +79,10 @@ const app = {
 };
 const closeUp = new CloseUp();
 app.closeUp = closeUp;
+app.beamCloseUp = new CloseUp();
+app.beamCloseUp.set("beamstation", { caption: "Plasma beam station" });
+app.sensorFeed = new SensorFeed(document.createElement("canvas"));
+beamView.onDetection = (det) => app.sensorFeed.show(det);
 window.junkjam = app;   // handy for debugging in the console
 
 let cloud = null;
@@ -144,6 +150,10 @@ function applyLayers() {
   if (orbitLine) orbitLine.visible = L.orbit;
   if (!lab.active && !launchView.active) labelRenderer.domElement.style.display = L.labels ? "" : "none";
   $$("#layerbar .layer").forEach((b) => b.classList.toggle("on", !!L[b.dataset.layer]));
+  if (beamView.active) {             // the beam view draws its own shell and fragments
+    if (cloud) cloud.points.visible = false;
+    setVis([shells, selGroup, uncGroup, conjGroup], false);
+  }
 }
 
 // ------------------------------------------------------------------ legend & filters
@@ -183,7 +193,7 @@ function wireViewControls() {
   $("#color-mode").onchange = (e) => { cloud.uniforms.uColorMode.value = +e.target.value; buildLegend(); };
   $("#filter-tracked").onchange = (e) => { cloud.uniforms.uTrackedMode.value = +e.target.value; };
   $("#density").oninput = (e) => { cloud.setFraction(+e.target.value); $("#density-v").textContent = Math.round(e.target.value * 100) + "%"; };
-  $("#exag").oninput = (e) => { app.exag = +e.target.value; cloud.uniforms.uExag.value = app.exag; $("#exag-v").textContent = app.exag + "x"; buildShells(); rebuildSelection3D(); launchView.rebuild(app.exag); };
+  $("#exag").oninput = (e) => { app.exag = +e.target.value; cloud.uniforms.uExag.value = app.exag; $("#exag-v").textContent = app.exag + "x"; buildShells(); rebuildSelection3D(); launchView.rebuild(app.exag); beamView.rebuild(app.exag); };
   $("#psize").oninput = (e) => { cloud.uniforms.uPointSize.value = +e.target.value; };
   $("#umag").oninput = (e) => { app.umag = +e.target.value; $("#umag-v").textContent = app.umag + "x"; rebuildSelection3D(); };
   $$("#layerbar .layer").forEach((b) => (b.onclick = () => { app.layers[b.dataset.layer] = !app.layers[b.dataset.layer]; applyLayers(); }));
@@ -217,6 +227,22 @@ function wireViewControls() {
   $("#lv-speed").onchange = (e) => { launchView.speed = +e.target.value; };
   $("#lv-follow").onchange = (e) => { app.launchFollow = e.target.checked; };
   $("#lv-exit").onclick = () => exitLaunch();
+  $("#bv-play").onclick = () => {
+    if (beamView.progress() >= 1) beamView.seek(0);
+    beamView.playing = !beamView.playing;
+    $("#bv-play").textContent = beamView.playing ? "Pause" : "Play";
+  };
+  $("#bv-restart").onclick = () => { beamView.seek(0); beamView.playing = true; $("#bv-play").textContent = "Pause"; };
+  $("#bv-speed").onchange = (e) => { beamView.speed = +e.target.value; };
+  $("#bv-scrub").oninput = (e) => beamView.seek(+e.target.value);
+  $("#bv-view").onchange = (e) => {
+    beamView.followStation = +e.target.value;
+    if (beamView.followStation >= 0) {
+      if (beamView.speed > 600) { beamView.speed = 300; $("#bv-speed").value = "300"; }
+      flyTo(beamView.stPos[beamView.followStation].clone(), 1.1);
+    } else flyCamera(new THREE.Vector3(14, 12, 22), new THREE.Vector3());
+  };
+  $("#bv-exit").onclick = () => exitBeam();
   $$("#tabs button").forEach((b) => (b.onclick = () => app.showTab(b.dataset.tab)));
   // click-to-pick (ignore drags)
   let down = null;
@@ -235,12 +261,72 @@ app.showTab = (name) => {
   $$("#tabs button").forEach((b) => b.classList.toggle("active", b.dataset.tab === name));
   $$(".tab").forEach((t) => t.classList.toggle("active", t.id === "tab-" + name));
   if (name === "encounter") renderEncounter(app);
+  if (name === "beam") {
+    renderBeam(app);
+    if (!app.beamState.result && !app.beamState.loading) app.runBeam();
+    else if (app.beamState.result && !beamView.active) app.enterBeam(app.beamState.result);
+  }
   if (name === "launch") {
     renderLaunch(app);
     if (!app.launchState.result && !app.launchState.loading) app.planLaunch();
     else if (app.launchState.result && !launchView.active) app.enterLaunch(app.launchState.result, false);
   }
 };
+
+// ------------------------------------------------------------------ plasma-beam network
+const BEAM_DEFAULTS = {
+  shell_center_km: 800, shell_width_km: 100, planes: 8, per_plane: 9, inclination_deg: 82, phasing: 1,
+  beam_power_kw: 250, coupling_uN_per_W: 60, beam_range_km: 200, divergence_urad: 0.3, slew_s: 4, min_dwell_s: 2, retro_min: 0.3,
+  lidar_range_km: 250, lidar_size_sigma: 0.08, classify_accuracy: 0.85, target_perigee_km: 200, rotations: 100, step_s: 60, sample: 4000, seed: 7,
+};
+app.beamState = { opts: { ...BEAM_DEFAULTS }, defaults: { ...BEAM_DEFAULTS }, result: null, loading: false, error: "" };
+
+app.runBeam = async () => {
+  const B = app.beamState;
+  B.loading = true; B.error = "";
+  renderBeam(app);
+  try {
+    const isDefault = Object.keys(B.defaults).every((k) => B.opts[k] === B.defaults[k]);
+    B.result = isDefault ? await api.beamPrecomputed().catch(() => api.beam({ ...B.opts })) : await api.beam({ ...B.opts });
+    B.loading = false;
+    app.sensorFeed.det = null;
+    renderBeam(app);
+    app.enterBeam(B.result);
+  } catch (e) {
+    B.loading = false; B.error = e.message;
+    renderBeam(app);
+  }
+};
+
+app.enterBeam = (res) => {
+  if (lab.active) exitLab();
+  if (launchView.active) exitLaunch();
+  document.body.classList.add("beam-mode");
+  $("#beam-bar").classList.remove("hidden");
+  $("#beam-legend").classList.remove("hidden");
+  app.playing = false;
+  app.follow = false;
+  $("#btn-focus").classList.remove("on");
+  beamView.load(res, app.exag);
+  beamView.setResolution(root.clientWidth, root.clientHeight);
+  beamView.followStation = +$("#bv-view").value;
+  beamView.setActive(true);
+  beamView.playing = true;
+  $("#bv-play").textContent = "Pause";
+  if (cloud) cloud.points.visible = false;
+  setVis([shells, selGroup, uncGroup, conjGroup], false);
+  flyCamera(new THREE.Vector3(14, 12, 22), new THREE.Vector3());
+};
+
+function exitBeam() {
+  beamView.setActive(false);
+  beamView.playing = false;
+  document.body.classList.remove("beam-mode");
+  $("#beam-bar").classList.add("hidden");
+  $("#beam-legend").classList.add("hidden");
+  setVis([selGroup, uncGroup, conjGroup], true);
+  applyLayers();
+}
 
 // ------------------------------------------------------------------ launch planner
 app.launchState = {
@@ -267,6 +353,7 @@ app.planLaunch = async () => {
 
 app.enterLaunch = (res, autoplay = true) => {
   if (lab.active) exitLab();
+  if (beamView.active) exitBeam();
   document.body.classList.add("launch-mode");
   $("#launch-bar").classList.remove("hidden");
   $("#sideview-wrap").classList.remove("hidden");
@@ -481,6 +568,7 @@ app.select = async (ident, opts = {}) => {
   }
   if (!(idx >= 0 && idx < cloud.count)) return;
   if (launchView.active) exitLaunch();
+  if (beamView.active) exitBeam();
   app.state.selected = idx;
   app.state.object = null;
   app.state.objectError = "";
@@ -547,6 +635,7 @@ app.runEncounter = async () => {
 
 app.enterLab = (res) => {
   if (launchView.active) exitLaunch();
+  if (beamView.active) exitBeam();
   const note = lab.load(res, "solution");
   $("#lab-scale").textContent = note;
   lab.active = true;
@@ -627,6 +716,7 @@ function resize() {
   lab.camera.aspect = w / h; lab.camera.updateProjectionMatrix();
   sideView.resize();
   lineMats.forEach((m) => m.resolution.set(w, h));
+  beamView.setResolution(w, h);
 }
 window.addEventListener("resize", resize);
 
@@ -634,7 +724,29 @@ let last = performance.now();
 function frame(now) {
   const dt = Math.min(0.1, (now - last) / 1000);
   last = now;
-  if (app.playing && !lab.active && !launchView.active) app.simT = Math.max(0, app.simT + dt * app.speed);
+  if (app.playing && !lab.active && !launchView.active && !beamView.active) app.simT = Math.max(0, app.simT + dt * app.speed);
+  if (beamView.active) {
+    const bs = beamView.update(dt, camera, root.clientHeight || 800);
+    if (bs) {
+      app.simT = bs.t;
+      const R = beamView.data.summary.rotations;
+      $("#beam-status").innerHTML = `<b>${(bs.removedShare * 100).toFixed(1)}% cleared</b>` +
+        `Orbit ${bs.rotation.toFixed(1)} of ${R} (day ${(bs.t / 86400).toFixed(1)})<br>` +
+        `${Math.round(bs.remainingShell).toLocaleString()} fragments left<br>${bs.beams} beams firing, ${bs.scans} LiDAR scans`;
+      if (document.activeElement !== $("#bv-scrub")) $("#bv-scrub").value = bs.progress;
+      $("#beam-counts").textContent = `Shown: ${bs.shownRemaining} in shell, ${bs.shownFalling} falling, ${bs.shownUnknown} unknown`;
+      if (!beamView.playing) $("#bv-play").textContent = "Play";
+      if (beamView.followStation >= 0 && !flight) {
+        const p = beamView.stPos[beamView.followStation];
+        camera.position.add(p.clone().sub(controls.target));
+        controls.target.copy(p);
+      }
+    }
+  }
+  if ($("#tab-beam").classList.contains("active")) {
+    app.beamCloseUp.render(dt);
+    if (app.sensorFeed.canvas?.isConnected) app.sensorFeed.draw(dt);
+  }
   let lst = null;
   if (launchView.active) {
     lst = launchView.update(dt, camera, root.clientHeight || 800);

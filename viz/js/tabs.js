@@ -447,3 +447,113 @@ function renderLaunchResult(app, r) {
   barChart($("#la-win-chart"), win.map((w) => "+" + w.offset_min.toFixed(0)),
     [{ label: "close passes", data: win.map((w) => w.n_close + 0.08), color: colors }], { ytitle: "objects < " + r.settings.close_km + " km" });
 }
+
+// ------------------------------------------------------------------ plasma-beam network tab
+const BEAM_CONTROLS = [
+  ["planes", "Orbital planes", 2, 12, 1, ""],
+  ["per_plane", "Stations per plane", 3, 16, 1, ""],
+  ["inclination_deg", "Station inclination", 40, 100, 1, "°"],
+  ["shell_center_km", "Target shell centre", 500, 1200, 25, " km"],
+  ["shell_width_km", "Shell thickness", 50, 200, 10, " km"],
+  ["beam_power_kw", "Beam power", 50, 1000, 10, " kW"],
+  ["coupling_uN_per_W", "Plasma push per watt", 10, 150, 5, " µN/W"],
+  ["beam_range_km", "Beam range", 50, 400, 10, " km"],
+  ["lidar_range_km", "LiDAR range", 100, 500, 10, " km"],
+  ["classify_accuracy", "Material classifier accuracy", 0.5, 0.99, 0.01, ""],
+  ["rotations", "Orbits to simulate", 20, 200, 10, ""],
+  ["sample", "Fragments simulated", 1000, 8000, 500, ""],
+];
+
+export function renderBeam(app) {
+  const el = $("#tab-beam");
+  const B = app.beamState;
+  const o = B.opts;
+  const fmtV = (key, v, unit) => (key === "classify_accuracy" ? Math.round(v * 100) + "%" : (+v).toLocaleString() + unit);
+  el.innerHTML = `
+    <p class="hint">A network of plasma-beam stations is planted in one LEO shell. Each station finds fragments (catalogue, or
+      LiDAR and camera scans for untracked ones), estimates their mass, and fires short beam pulses that blow a small plasma plume
+      off the fragment. The recoil slows the fragment; once its lowest point (perigee) is below ${o.target_perigee_km ?? 200} km,
+      air drag pulls it down and it burns up. The PyTorch engine simulates every pass, scan and shot.</p>
+    <div class="card hero"><div id="bm-closeup-slot"></div></div>
+    <h3>Network and beam</h3>
+    <div class="formgrid">${BEAM_CONTROLS.map(([k, label, mn, mx, st, unit]) =>
+      `<span>${label}</span><input type="range" data-k="${k}" min="${mn}" max="${mx}" step="${st}" value="${o[k]}"><span class="mono" id="bm-v-${k}">${fmtV(k, o[k], unit)}</span>`).join("")}</div>
+    <div class="hint">Stations: ${o.planes * o.per_plane}. Push on a fragment: ${(o.beam_power_kw * o.coupling_uN_per_W / 1000).toFixed(1)} N.</div>
+    <div class="run-row"><button class="primary" id="bm-run">Run beam simulation</button><button id="bm-watch" ${B.result ? "" : "disabled"}>Watch in 3D</button></div>
+    <div id="bm-out">${B.loading ? '<div class="empty"><div class="spinner" style="margin:0 auto 10px"></div>Simulating every pass, LiDAR scan and beam shot. This takes about a minute.</div>' : B.error ? `<div class="empty">${B.error}</div>` : ""}</div>`;
+  const slot = $("#bm-closeup-slot");
+  if (slot && app.beamCloseUp) slot.appendChild(app.beamCloseUp.el);
+  $$("#tab-beam .formgrid input").forEach((inp) => {
+    const spec = BEAM_CONTROLS.find((c) => c[0] === inp.dataset.k);
+    inp.oninput = () => { o[inp.dataset.k] = +inp.value; $("#bm-v-" + inp.dataset.k).textContent = fmtV(spec[0], +inp.value, spec[5]); };
+  });
+  $("#bm-run").onclick = () => app.runBeam();
+  $("#bm-watch").onclick = () => B.result && app.enterBeam(B.result);
+  if (B.result && !B.loading) renderBeamResult(app, B.result);
+}
+
+function renderBeamResult(app, r) {
+  const s = r.summary;
+  const rot = (x) => (x === null || x === undefined ? "not reached" : `orbit ${x} (${(x * s.period_min / 60 / 24).toFixed(1)} days)`);
+  $("#bm-out").innerHTML = `
+    <div class="kpis" style="margin-top:6px">
+      <div class="kpi wide"><div class="k">Shell ${s.shell_lo_km.toFixed(0)} to ${s.shell_hi_km.toFixed(0)} km cleared after ${s.rotations} orbits (${s.days.toFixed(1)} days)</div>
+        <div class="surv good">${(s.removed_share * 100).toFixed(1)}%</div>
+        <div class="bar-surv"><div style="width:${(s.removed_share * 100).toFixed(1)}%"></div></div>
+        <div class="d muted">${fmtInt(s.removed)} of ${fmtInt(s.fragments_in_shell)} fragments sent to re-entry. Median ${fmtNum(s.reentry_days_median)} days from the last shot to burn-up.</div></div>
+      <div class="kpi"><div class="k">Half cleared</div><div class="v">${s.rotations_to_50 ?? "n/a"}</div><div class="d muted">${rot(s.rotations_to_50)}</div></div>
+      <div class="kpi"><div class="k">90% cleared</div><div class="v">${s.rotations_to_90 ?? "n/a"}</div><div class="d muted">${rot(s.rotations_to_90)}</div></div>
+      <div class="kpi"><div class="k">Untracked found by LiDAR</div><div class="v">${fmtInt(s.untracked_detected)}</div><div class="d muted">of ${fmtInt(s.untracked_total)}; ${fmtInt(s.untracked_removed)} removed</div></div>
+      <div class="kpi"><div class="k">Mass estimate error</div><div class="v">${pct(s.mass_error_fused)}</div><div class="d muted">${pct(s.mass_error_single_look)} after one scan, improved by sharing scans</div></div>
+      <div class="kpi"><div class="k">Beam shots</div><div class="v">${fmtInt(s.shots)}</div><div class="d muted">${fmtNum(s.mean_shots_per_fragment)} per fragment, ${fmtInt(s.mean_dv_per_fragment)} m/s total push</div></div>
+      <div class="kpi"><div class="k">Beam energy</div><div class="v">${fmtInt(s.energy_MWh)} MWh</div><div class="d muted">Stations firing ${pct(s.station_duty, 1)} of the time</div></div>
+    </div>
+    <h3>Fragments left in the shell</h3>
+    <div class="chart-box" id="bm-remaining"></div>
+    <h3>Removed by mass class</h3>
+    <div class="chart-box" id="bm-mass"></div>
+    <p class="hint">Heavy pieces need many more shots: the push per shot falls with mass. What is left after the run (mostly over 20 kg)
+      goes to the removal tugs from the Removal tab.</p>
+    <h3>LiDAR and camera mass estimates</h3>
+    <div class="card" style="padding:0;overflow:hidden"><canvas id="bm-feed" style="width:100%;height:170px;display:block"></canvas></div>
+    <div class="chart-box" id="bm-est"></div>
+    <p class="hint">Each dot is an untracked fragment at its first scan: estimated against true mass. The LiDAR point cloud gives size
+      and shape, the camera classifies the material (aluminium, composite, insulation foil, titanium or steel) to pick a density.
+      Every later scan by another station is fused, which cuts the error from ${pct(s.mass_error_single_look)} to ${pct(s.mass_error_fused)}.</p>
+    <h3>Assumptions</h3>
+    <ul class="tight">
+      <li>Stations are already in orbit (no launch modelled), evenly spread in ${r.options.planes} planes.</li>
+      <li>Push = beam power x momentum coupling (${r.options.coupling_uN_per_W} µN/W, lab-measured range 20 to 100 µN/W for laser ablation).</li>
+      <li>A station fires only when the push points backwards along the fragment's motion, one target at a time, and stops when its mass estimate says the job is done.</li>
+      <li>Simulated ${fmtInt(s.simulated)} fragments, each standing for ${fmtNum(s.weight)} real ones; station time is shared accordingly.</li>
+      <li>Large dead satellites are not beam targets: they stay on the removal-tug list.</li>
+    </ul>`;
+  const tl = r.timeline;
+  lineChart($("#bm-remaining"), tl.map((x) => x.rotation), [
+    { label: "still in the shell", data: tl.map((x) => x.remaining), color: "#a78bfa" },
+    { label: "falling or burnt up", data: tl.map((x) => x.doomed), color: "#fb923c" },
+    { label: "untracked, not yet found", data: tl.map((x) => x.unknown), color: "#e879f9", dash: [4, 4] },
+  ], { xtitle: "orbits of the stations" });
+  const bm = s.by_mass;
+  barChart($("#bm-mass"), bm.map((x) => x.cls), [
+    { label: "in shell", data: bm.map((x) => x.total), color: "#475569" },
+    { label: "removed", data: bm.map((x) => x.removed), color: "#2dd4bf" },
+  ]);
+  const D = r.detections;
+  const pts = D.m_true.map((m, k) => ({ x: m, y: D.m_est[k] }));
+  const lo = Math.min(...D.m_true, ...D.m_est, 0.05), hi = Math.max(...D.m_true, ...D.m_est, 10);
+  xyChart($("#bm-est"), [
+    { label: "fragments", data: pts, color: "#e879f9", points: 2, width: 0 },
+    { label: "perfect estimate", data: [{ x: lo, y: lo }, { x: hi, y: hi }], color: "#94a3b8", dash: [4, 4], width: 1 },
+  ], { xlog: true, ylog: true, xtitle: "true mass kg", ytitle: "estimated mass kg" });
+  if (app.sensorFeed) {
+    app.sensorFeed.canvas = $("#bm-feed");
+    app.sensorFeed.ctx = app.sensorFeed.canvas.getContext("2d");
+    app.sensorFeed.materials = r.materials;
+    if (!app.sensorFeed.det && r.detections.t.length) {
+      const k = 0;
+      app.sensorFeed.show({ obj: D.obj[k], range: D.range[k], dTrue: D.d_true[k], dEst: D.d_est[k], mTrue: D.m_true[k], mEst: D.m_est[k],
+        matTrue: D.mat_true[k], matEst: D.mat_est[k] });
+    }
+  }
+}

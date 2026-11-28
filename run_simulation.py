@@ -306,6 +306,33 @@ def write_launch_report(launches):
         f.write(chr(10).join(L) + chr(10))
 
 
+def write_beam_report(beam):
+    s = beam["summary"]
+    o = beam["options"]
+    pct = lambda r: "not reached" if r is None else f"orbit {r} ({r * s['period_min'] / 60 / 24:.1f} days)"
+    L = ["", "## Plasma-beam network: clearing one LEO shell", "",
+         f"{s['stations']} beam stations ({o['planes']} planes of {o['per_plane']}, {o['inclination_deg']:.0f} deg) "
+         f"planted at {o['shell_center_km']:.0f} km, {o['beam_power_kw']:.0f} kW beams, {s['force_N']:.0f} N push on target, "
+         f"{o['beam_range_km']:.0f} km beam range, {o['lidar_range_km']:.0f} km LiDAR range.", "",
+         "| Metric | Value |", "|---|---:|",
+         f"| Fragments in the {s['shell_lo_km']:.0f}-{s['shell_hi_km']:.0f} km shell | {s['fragments_in_shell']:,} |",
+         f"| Removed after {s['rotations']} orbits ({s['days']:.1f} days) | {s['removed']:,.0f} ({s['removed_share']:.1%}) |",
+         f"| 50% cleared | {pct(s['rotations_to_50'])} |",
+         f"| 90% cleared | {pct(s['rotations_to_90'])} |",
+         f"| Untracked fragments found by LiDAR | {s['untracked_detected']:,.0f} of {s['untracked_total']:,.0f} |",
+         f"| Mass estimate error, one scan / network fused | {s['mass_error_single_look']:.0%} / {s['mass_error_fused']:.0%} |",
+         f"| Beam shots | {s['shots']:,.0f} |",
+         f"| Average push per removed fragment | {s['mean_dv_per_fragment']:.0f} m/s over {s['mean_shots_per_fragment']:.1f} shots |",
+         f"| Beam energy used | {s['energy_MWh']:,.0f} MWh |",
+         f"| Median time from final shot to re-entry | {s['reentry_days_median']:.1f} days |",
+         f"| Left in the shell (over 20 kg) | {s['remaining']:,.0f} ({s['remaining_heavy']:,.0f}) |", "",
+         "| Mass class | In shell | Removed |", "|---|---:|---:|"]
+    for row in s["by_mass"]:
+        L.append(f"| {row['cls']} | {row['total']:,.0f} | {row['removed']:,.0f} |")
+    with open(RESULTS / "REPORT.md", "a", encoding="utf-8") as f:
+        f.write(chr(10).join(L) + chr(10))
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--set", action="append", help="override a parameter, e.g. --set adr_per_year=300")
@@ -343,6 +370,12 @@ def main():
         sv = launches[tgt]["survival"]
         print(f"   {tgt:9s} from {site:11s}: survival to orbit {sv['to_final_orbit']:.2%}, "
               f"{sv['open_windows']}/{sv['candidates']} launch slots open [{time.time() - t:.1f} s]")
+    print("   plasma-beam network clearing the 750-850 km shell")
+    t = time.time()
+    beam = svc.beam({})
+    bs = beam["summary"]
+    print(f"   beam network: {bs['removed_share']:.1%} of {bs['fragments_in_shell']:,} fragments removed in "
+          f"{bs['rotations']} orbits ({bs['days']:.1f} days) [{time.time() - t:.0f} s]")
     print("[7/7] writing report, figures and viewer data")
     files = make_figures(env, proj, sens, demo_obj, enc)
     out = dict(params=p.to_dict(), summary=svc.get_summary(), environment=env, projection=proj,
@@ -354,6 +387,8 @@ def main():
     out["launches"] = {k: {kk: vv for kk, vv in v.items() if kk != "trajectory"} for k, v in launches.items()}
     (RESULTS / "summary.json").write_text(json.dumps(_clean(out), allow_nan=False), encoding="utf-8")
     write_launch_report(launches)
+    write_beam_report(beam)
+    (VIZ_DATA / "beam_default.json").write_text(json.dumps(beam, allow_nan=False, separators=(",", ":")), encoding="utf-8")
     offline = dict(schema=svc.schema(), summary=out["summary"], environment=env, projection=proj, launches=launches,
                    launch_options=svc.launch_options(),
                    lever_sensitivity=sens, demo_satellites=demos, demo_object=demo_obj, encounters=enc,

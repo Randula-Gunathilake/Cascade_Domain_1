@@ -39,6 +39,7 @@ sim/
   policy.py                     the debris response playbook (small / medium / large)
   encounter.py                  encounter lab: one close approach, decision, burn planning
   launch.py                     launch planner: trajectory, launch-window screening, survival per phase/band
+  beam.py                       plasma-beam network: LiDAR mass estimates, beam shots, shell clearing
   service.py                    caching layer used by server and batch runner
 viz/                            Three.js viewer (index.html, js/, css/)
 docs/
@@ -67,6 +68,10 @@ results/                        generated report and figures
   slot against the tracked catalogue, flies the ascent, parking orbit, transfer and final orbit, and reports the
   survival % per phase and per band. The globe switches to a launch view (rocket, trajectory, burns) with a live
   **side view** of every band underneath. Click or drag in the side view to scrub through the flight.
+- **Beam network:** 72 plasma-beam stations planted in the 750 to 850 km shell. They find untracked fragments with
+  LiDAR and a camera (size, material, mass estimate shared over the network), and fire beam pulses that slow each
+  fragment until it falls and burns up. Watch the shell clear orbit by orbit, follow one station up close, change
+  the number of stations, beam power or range and press Run (about 1 minute).
 
 ## Changing parameters in the batch run
 

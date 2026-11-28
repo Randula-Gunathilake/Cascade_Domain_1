@@ -105,9 +105,32 @@ because the rocket parks below the debris and crosses the dense 500-1,000 km she
 (~98%) dominates the trip. Debris becomes the dominant risk once the spacecraft *stays* in orbit (e.g. 0.2% per year at 550 km).
 That is why the HALO hardware launches with a shield kit, and why choosing the slot matters most for LEO destinations.
 
-## 9. Known limitations (say these before the judges ask)
+## 9. Plasma-beam network (Beam network tab)
+
+| ID | Assumption | Default | Where |
+|---|---|---|---|
+| A-80 | The stations are already planted in orbit (launch not modelled): a Walker constellation of 8 planes x 9 stations = 72, at the centre of the target shell (800 km), inclined 82°. | 72 at 800 km | `beam.walker`, tab sliders |
+| A-81 | Targets are the debris fragments whose mean altitude is in the shell (750 to 850 km): 34,547 objects, 4,140 of them untracked. Dead satellites and active satellites are never beam targets (dead ones stay on the tug list). | | `beam._simulate` |
+| A-82 | **How the beam slows a fragment:** a pulsed beam heats a spot on the fragment until a thin plasma plume blows off; the recoil pushes the fragment (laser-ablation propulsion). Push = beam power x momentum coupling: 250 kW x 60 µN/W = 15 N while the spot is on target. Lab measurements of ablation coupling are 20 to 100 µN/W. | 15 N | tab sliders |
+| A-83 | Spot size = divergence x range (0.3 µrad, so 6 cm at 200 km). If the spot is larger than the fragment only the overlapping share pushes. | 0.3 µrad | `divergence_urad` |
+| A-84 | Fire control: a station engages one fragment at a time, only while it is within 200 km and only when the push points at least 30% backwards along the fragment's motion (so every shot removes orbital energy). Priority goes to the fragment whose job this pass can finish soonest. The station stops firing when its mass estimate says the remaining speed change is done (plus 10% margin), then needs 4 s to retarget. | 200 km, 30%, 4 s | `beam._simulate` |
+| A-85 | A fragment is committed to re-entry when its perigee is below 200 km; it then decays in about 2 to 10 days (King-Hele style scaling with perigee and apogee) and burns up. | 200 km | `decay_days` |
+| A-86 | **Finding the untracked:** LiDAR detects a fragment within 250 km x sqrt(size / 10 cm) (small pieces only up close). The LiDAR point cloud gives size and shape with 8% error (growing with range); the camera classifies the material (aluminium 2700, composite 1600, insulation foil 250, titanium or steel 5500 kg/m³) with 85% accuracy; a shape factor adds 15% scatter. Mass estimate = density x volume x shape. | 250 km, 8%, 85% | tab sliders |
+| A-87 | **Network sharing:** every detection is shared with all stations at once. Each later scan by any station is fused (geometric mean), which is why the mass error falls from ~36% after one scan to ~18% after fusion. | | |
+| A-88 | Mass errors matter physically: the true mass sets the push actually achieved, the estimated mass sets how long a station fires. Under-estimates leave the job unfinished (more passes), over-estimates waste beam time. | | |
+| A-89 | Sampling: 4,000 of the 34,547 fragments are simulated exactly (each stands for 8.6 real ones); station busy time is multiplied by the same factor so beam capacity is not overstated. Time step 60 s; relative motion inside a step is linear. | 4,000 | `sample` |
+
+**What the beam network shows (defaults):** 97.5% of the fragments in the 750 to 850 km shell are committed to
+re-entry within 100 orbits (7 days): half by orbit 10, 90% by orbit 37. Every untracked fragment is found by LiDAR.
+What is left is mostly heavy pieces over 20 kg, which need many shots and are handed to the removal tugs.
+The beam energy is about 190 MWh for the whole shell.
+
+## 10. Known limitations (say these before the judges ask)
 
 1. Mean-element propagation: absolute positions drift from osculating truth by up to ~1,000 km per day in LEO. The **relative** statistics (uncertainty growth, Pc, flux) are what we use, and those match RK4.
 2. Shell-model projections depend on the calibration A-30. Present them as **relative** (with vs without the solution), not as absolute forecasts.
 3. Collision avoidance is decided at one lead time (24 h). Real operations re-assess at T-72/24/8 h.
 4. Station-kept GEO satellites sit in longitude slots; the flux model averages over longitude.
+5. Beam network: atmospheric drag on fragments still in the shell, beam-pointing errors and safety holds (no firing when an
+   active satellite is near the line of fire) are not simulated; long-range plasma-ablation beams are 2199 technology,
+   extrapolated from today's laser-ablation lab results.

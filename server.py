@@ -15,6 +15,8 @@ API
   POST /api/encounter     {id, size, lead_h, miss_m, angle_deg, params}
   GET  /api/launch-options               launch sites and target orbits
   POST /api/launch        {launch:{target, site, ...}, params}  launch window + trajectory + survival
+  GET  /api/beam-defaults                default settings of the plasma-beam network
+  POST /api/beam          {beam:{planes, per_plane, beam_power_kw, ...}}  beam network clearing a shell
 """
 from __future__ import annotations
 
@@ -76,6 +78,8 @@ class Handler(BaseHTTPRequestHandler):
                 return self._json(SERVICE.get_summary())
             if path == "/api/launch-options":
                 return self._json(SERVICE.launch_options())
+            if path == "/api/beam-defaults":
+                return self._json(SERVICE.beam_defaults())
             if path == "/api/health":
                 return self._json(dict(ok=True))
             return self._static(path)
@@ -101,6 +105,8 @@ class Handler(BaseHTTPRequestHandler):
                                         float(body.get("angle_deg", 85)), body.get("tracked"), body.get("shielded"))
             elif path == "/api/launch":
                 out = SERVICE.launch(p, body.get("launch") or {})
+            elif path == "/api/beam":
+                out = SERVICE.beam(body.get("beam") or {})
             else:
                 return self._json(dict(error="unknown endpoint"), 404)
             out = dict(out)

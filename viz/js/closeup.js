@@ -1,6 +1,6 @@
 // Labelled 3-D close-up of the selected object (shown at the top of the Object tab).
 import * as THREE from "three";
-import { makeSatellite, makeDebris, makeStation } from "./models.js";
+import { makeSatellite, makeDebris, makeStation, makeBeamStation } from "./models.js";
 
 const PARTS = {
   active: [
@@ -20,6 +20,14 @@ const PARTS = {
   debris: [
     { part: "fragment", text: "Fragment: cannot be steered", side: "left" },
     { part: "fragment", text: "Hits at about 10 km/s", side: "right" },
+  ],
+  beamstation: [
+    { part: "emitter", text: "Beam director: plasma-ablation beam", side: "left" },
+    { part: "lidar", text: "LiDAR: size and shape of fragments", side: "left" },
+    { part: "array", text: "Solar arrays: power", side: "left" },
+    { part: "camera", text: "Camera: material classification", side: "right" },
+    { part: "radiator", text: "Radiators: dump beam heat", side: "right" },
+    { part: "link", text: "Crosslink: shares targets", side: "right" },
   ],
   station: [
     { part: "array", text: "Huge arrays: big target", side: "left" },
@@ -63,9 +71,11 @@ export class CloseUp {
 
   set(kind, { shielded = false, caption = "" } = {}) {
     if (this.model) this.scene.remove(this.model);
-    this.model = kind === "station" ? makeStation() : kind === "debris" ? makeDebris(5) : makeSatellite({ dead: kind === "dead", shielded });
+    this.model = kind === "station" ? makeStation() : kind === "debris" ? makeDebris(5)
+      : kind === "beamstation" ? makeBeamStation() : makeSatellite({ dead: kind === "dead", shielded });
     if (kind === "debris") this.model.scale.setScalar(2.2);
     if (kind === "station") this.model.scale.setScalar(0.85);
+    if (kind === "beamstation") { this.model.scale.setScalar(0.95); this.model.rotation.order = "YXZ"; }
     this.scene.add(this.model);
     this.kind = kind;
     this.caption.textContent = caption;

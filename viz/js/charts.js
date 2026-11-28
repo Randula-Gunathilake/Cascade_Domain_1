@@ -64,7 +64,7 @@ export function xyChart(el, series, { xlog = false, ylog = false, xtitle = "", y
   return chart(el, {
     type: "scatter",
     data: { datasets: series.map((s) => ({ label: s.label, data: s.data, borderColor: s.color, backgroundColor: s.color,
-      showLine: true, borderWidth: s.width || 2, pointRadius: s.points ?? 0, borderDash: s.dash || [] })) },
+      showLine: (s.width ?? 2) > 0, borderWidth: s.width ?? 2, pointRadius: s.points ?? 0, borderDash: s.dash || [] })) },
     options: {
       scales: {
         x: { type: xlog ? "logarithmic" : "linear", title: { display: !!xtitle, text: xtitle }, grid: { color: COL.grid },
