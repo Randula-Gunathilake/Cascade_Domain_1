@@ -109,7 +109,7 @@ That is why the HALO hardware launches with a shield kit, and why choosing the s
 
 | ID | Assumption | Default | Where |
 |---|---|---|---|
-| A-80 | The stations are already planted in orbit (launch not modelled). LEO is split into equal altitude layers that span the CSV altitudes of the targets (234 to 2,000 km, 9 layers of about 196 km). Each layer gets a Walker constellation at the middle of its band, inclined 82°. Stations per layer: 30 each plus the rest of the 540 shared out by the number of targets in the layer (or the same in every layer), rounded to whole stations; each layer is the Walker pattern closest to its count (538 in total by default). | 540 asked, 538 in 9 layers | `beam.plan_layers`, tab sliders |
+| A-80 | The stations are already planted in orbit (launch not modelled). LEO is split into equal altitude layers that span the CSV altitudes of the targets (234 to 2,000 km, 9 layers of about 196 km). Each layer gets a Walker constellation at the middle of its band, inclined 82°, spread for coverage: up to 12 stations each get their own orbit plane, larger layers use about sqrt(2n) planes (more planes than stations per plane), so the stations sweep the whole shell instead of one ring. Stations per layer: 30 each plus the rest of the 540 shared out by the number of targets in the layer (or the same in every layer), rounded to whole stations; each layer is the Walker pattern closest to its count (538 in total by default). | 540 asked, 538 in 9 layers | `beam.plan_layers`, tab sliders |
 | A-81 | **Targets: every LEO object of satellites.csv except active satellites.** 168,033 tracked and 21,967 untracked debris objects and 42,000 dead satellites (5,867 untracked), each with its CSV mass_kg, altitude_km, inclination, node, eccentricity and true anomaly. Nothing is sampled. | 231,967 from the CSV | `beam.build_population` |
 | A-82 | **Added untracked debris:** real untracked debris far outnumbers what is catalogued, so the untracked total is set to a multiple of the tracked debris (1x by default, slider 0 to 5x). The CSV's own untracked debris count first; the rest (146,066 by default) are copies of random tracked CSV debris orbits (CSV altitude ±15 km, inclination ±0.3°, node ±2°, random position along the orbit), like a fragment cloud. Their mass is random: log-normal with median 2 kg and spread 1.3 (fitted to the CSV's untracked debris), with its own seed. | 1x, 2 kg, 1.3, seed 11 | sliders |
 | A-82b | **Quicker runs:** "Share of targets simulated" (1% to 100%) simulates the same random fraction of every group (tracked, untracked and added debris, dead satellites). Each simulated object stands for 1/share real ones; a station's busy time after each shot is multiplied by the same factor (it also serves the objects that are not simulated), and the beam work (shots, energy, duty) is scaled up to the whole population. Percentages hold for all of LEO; counts are of the sample. Run time falls roughly in proportion. | 100% | slider |
@@ -121,12 +121,14 @@ That is why the HALO hardware launches with a shield kit, and why choosing the s
 | A-88 | Mass errors matter physically: the true mass sets the push actually achieved, the estimated mass sets how long a station fires. Under-estimates leave the job unfinished (more passes), over-estimates waste beam time. | | |
 | A-89 | Each object is handled by the stations of its own altitude band (eccentric orbits still dip into range). Orbits are Kepler plus J2 with the CSV altitude as the mean altitude (as everywhere else, A-04). Time step 60 s, relative motion inside a step is linear. The 3-D playback stores one new orbit per beam pass (heavy objects: once 5 m/s of push has added up) and glides between them. Layers with more than 30,000 targets are split into interleaved chunks that run in parallel; every chunk sees the layer's whole station network, and a station busy with one chunk's target is also counted busy for the others (its busy time is multiplied by the number of chunks), so beam capacity is not overstated. Any number of stations from 1 up is allowed; each layer gets at least one. With "Run on: GPU" each layer runs whole instead (exact station sharing); propagation and screening run on CUDA, fire control on the CPU. | 60 s | `beam.py` |
 
-**What the beam network shows (defaults, all 378,066 targets simulated, about 8 minutes on a 10-core laptop):** 94.9% of the
-336,066 LEO debris objects are committed to re-entry within 100 orbits (7 days): half by orbit 9, 90% by orbit 57. LiDAR
-finds 173,582 of the 173,900 untracked objects. The dense layers below 1,020 km are 95 to 99.7% clear; the three sparse
-layers above 1,410 km (32 stations each) reach only 73 to 78%, so they need more stations or more time. Only 47 of the
-42,000 dead satellites come down in that week: at about a tonne each, a 15 N push moves them a few m/s per pass, so they
-stay a job for the removal tugs (or months of spare beam time). The beam energy is about 5,700 MWh.
+**What the beam network shows (defaults: clear 90% of the debris in every layer, 60-day limit, all 378,066 targets
+simulated, about 14 minutes on a 10-core laptop):** every layer reaches the target; the whole of LEO is there after
+22.8 days (orbit 326). The busy low layers are fastest (234 to 1,019 km within 1.1 to 4.1 days), 1,019 to 1,411 km take
+5.6 and 8.7 days, and the three sparse layers above 1,410 km (32 stations each, 8 planes of 4) take 17 to 23 days. Half of
+all debris is gone by orbit 9 (0.6 days). LiDAR finds 173,565 of the 173,900 untracked objects. A layer stops once it
+reaches the target, so only 2 of the 42,000 dead satellites come down: at about a tonne each, a 15 N push moves them a
+few m/s per pass, so they stay a job for the removal tugs (or months of spare beam time). The beam energy is about
+3,300 MWh.
 
 ## 10. Known limitations (say these before the judges ask)
 

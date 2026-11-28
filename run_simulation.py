@@ -325,7 +325,9 @@ def write_beam_report(beam):
          f"| Dead satellites (CSV mass and altitude; {P['dead_untracked']:,} untracked) | {P['dead_tracked'] + P['dead_untracked']:,} |",
          f"| Total | {P['total']:,} |", "",
          "| Metric | Value |", "|---|---:|",
-         f"| Debris sent to re-entry after {s['rotations']} orbits ({s['days']:.1f} days) | {s['debris_removed']:,} of {s['debris_total']:,} ({s['debris_share']:.1%}) |",
+         f"| Clear target | {s['target_clear']:.0%} of the debris in every layer (time limit {s['max_days']:.0f} days) |",
+         f"| Time to reach it | {('%.1f days' % s['days_to_target']) if s['target_reached'] else 'not reached in every layer'} |",
+         f"| Debris sent to re-entry by the end ({s['days']:.1f} days) | {s['debris_removed']:,} of {s['debris_total']:,} ({s['debris_share']:.1%}) |",
          f"| Dead satellites brought down | {s['dead_removed']:,} of {s['dead_total']:,} |",
          f"| 50% of the debris | {pct(s['rotations_to_50'])} |",
          f"| 90% of the debris | {pct(s['rotations_to_90'])} |",
@@ -336,10 +338,11 @@ def write_beam_report(beam):
          f"| Beam energy used | {s['energy_MWh']:,.0f} MWh |",
          f"| Debris left (over 20 kg) | {s['debris_remaining']:,} ({s['remaining_heavy']:,}) |",
          f"| Compute time | {s['compute_s']:.0f} s |", "",
-         "| Altitude band | Stations | Debris | Dead satellites | Debris cleared | 90% at orbit |", "|---|---:|---:|---:|---:|---:|"]
+         "| Altitude band | Stations | Debris | Dead satellites | Debris cleared | Status |", "|---|---:|---:|---:|---:|---|"]
     for row in beam["layers"]:
         L.append(f"| {row['band_lo_km']:.0f} to {row['band_hi_km']:.0f} km | {row['stations']} | {row['debris']:,} | {row['dead']:,} | "
-                 f"{row['debris_share']:.1%} | {row['rotations_to_90'] if row['rotations_to_90'] is not None else 'not reached'} |")
+                 f"{row['debris_share']:.1%} | " + ('cleared' if row['status'] == 'cleared' else
+                 (f"target reached in {row['days_to_target']:.1f} days" if row['status'] == 'reached' else f"not reached in {row['stop_days']:.0f} days")) + " |")
     L += ["", "| Mass class | Targets | Removed |", "|---|---:|---:|"]
     for row in s["by_mass"]:
         L.append(f"| {row['cls']} | {row['total']:,} | {row['removed']:,} |")
@@ -406,7 +409,8 @@ def main():
     beam = run_beam_default(svc.cat, args.rerun_beam)
     bs = beam["summary"]
     print(f"   beam network: {bs['debris_share']:.1%} of {bs['debris_total']:,} debris objects and {bs['dead_removed']:,} of "
-          f"{bs['dead_total']:,} dead satellites removed in {bs['rotations']} orbits ({bs['days']:.1f} days) [{time.time() - t:.0f} s]")
+          f"{bs['dead_total']:,} dead satellites removed in {bs['days']:.1f} days; target {bs['target_clear']:.0%} "
+          f"{'reached' if bs['target_reached'] else 'not reached'} [{time.time() - t:.0f} s]")
     print("[7/7] writing report, figures and viewer data")
     files = make_figures(env, proj, sens, demo_obj, enc)
     out = dict(params=p.to_dict(), summary=svc.get_summary(), environment=env, projection=proj,

@@ -296,7 +296,7 @@ const BEAM_DEFAULTS = {
   include_dead: 1, untracked_multiple: 1, untracked_mass_median_kg: 2, untracked_mass_sigma: 1.3, untracked_seed: 11,
   layers: 9, stations_total: 540, allocation: "debris", inclination_deg: 82, phasing: 1,
   beam_power_kw: 250, coupling_uN_per_W: 60, beam_range_km: 200, divergence_urad: 0.3, slew_s: 4, min_dwell_s: 2, retro_min: 0.3,
-  fire_rounds: 3, lidar_range_km: 250, lidar_size_sigma: 0.08, classify_accuracy: 0.85, target_perigee_km: 200, rotations: 100,
+  fire_rounds: 3, lidar_range_km: 250, lidar_size_sigma: 0.08, classify_accuracy: 0.85, target_perigee_km: 200, target_clear: 0.9, max_days: 60,
   step_s: 60, seed: 7, compute: "cpu", target_share: 1,
 };
 app.beamState = { opts: { ...BEAM_DEFAULTS }, defaults: { ...BEAM_DEFAULTS }, result: null, loading: false, error: "", progress: null };
@@ -335,7 +335,7 @@ app.enterBeam = (res) => {
   beamView.setKindMask(+$("#bv-kinds").value);
   beamView.setResolution(root.clientWidth, root.clientHeight);
   $("#bv-layer").innerHTML = `<option value="-1">All layers</option>` + res.meta.layers.map((L, k) =>
-    `<option value="${k}">${L.band_lo_km.toFixed(0)} to ${L.band_hi_km.toFixed(0)} km</option>`).join("");
+    `<option value="${k}">${L.band_lo_km.toFixed(0)} to ${L.band_hi_km.toFixed(0)} km${L.status === "cleared" ? " (cleared)" : ""}</option>`).join("");
   $("#bv-view").value = "whole";
   beamView.followStation = -1;
   beamView.setActive(true);
@@ -759,14 +759,18 @@ function frame(now) {
       app.simT = bs.t;
       const R = beamView.meta.summary.rotations;
       const lay = beamView.layer >= 0 ? beamView.meta.layers[beamView.layer] : null;
-      $("#beam-status").innerHTML = `<b>${(bs.removedShare * 100).toFixed(1)}% of debris cleared</b>` +
-        `${lay ? `Layer ${lay.band_lo_km.toFixed(0)} to ${lay.band_hi_km.toFixed(0)} km<br>` : ""}` +
+      const sm = beamView.meta.summary;
+      const tgt = sm.target_clear ?? 0.9;
+      const layerDone = lay && (lay.debris === 0 || bs.remaining < 0.5);
+      $("#beam-status").innerHTML = `<b>${layerDone ? "Layer cleared" : `${(bs.removedShare * 100).toFixed(1)}% of debris cleared`}</b>` +
+        `${lay ? `Layer ${lay.band_lo_km.toFixed(0)} to ${lay.band_hi_km.toFixed(0)} km` +
+          `${lay.days_to_target != null ? `: ${Math.round(tgt * 100)}% reached on day ${lay.days_to_target.toFixed(1)}` : ""}<br>` : ""}` +
+        `Target ${Math.round(tgt * 100)}% in every layer: ${sm.target_reached ? `reached on day ${sm.days_to_target.toFixed(1)}` : `not reached in ${sm.max_days} days`}<br>` +
         `Orbit ${bs.rotation.toFixed(1)} of ${R} (day ${(bs.t / 86400).toFixed(1)})<br>` +
         `${Math.round(bs.remaining).toLocaleString()} of ${bs.debris.toLocaleString()} debris left<br>` +
         `${Math.round(bs.deadDown).toLocaleString()} of ${bs.deadTotal.toLocaleString()} dead satellites brought down<br>` +
         `${Math.round(bs.unknown).toLocaleString()} untracked not yet found<br>${bs.beams.toLocaleString()} beams firing, ${bs.scans} LiDAR scans`;
       if (document.activeElement !== $("#bv-scrub")) $("#bv-scrub").value = bs.progress;
-      const sm = beamView.meta.summary;
       $("#beam-counts").textContent = sm.sampled
         ? `Showing a ${Math.round(sm.share * 100)}% sample: ${sm.objects_total.toLocaleString()} of ${sm.objects_full.toLocaleString()} objects`
         : `Showing all ${sm.objects_total.toLocaleString()} objects, every one simulated`;

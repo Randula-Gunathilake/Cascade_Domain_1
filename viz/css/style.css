@@ -372,3 +372,9 @@ body.beam-mode #layerbar, body.beam-mode #timebar, body.beam-mode #view-controls
   .clock .muted { display: none; }
   #scrub { width: 100px; }
 }
+
+/* status tags (layer table) */
+.tag { display: inline-block; padding: 1px 6px; border-radius: 3px; font-size: 10.5px; font-weight: 600; line-height: 1.5; border: 1px solid currentColor; }
+.tag.ok { color: #34d399; background: rgba(52, 211, 153, 0.12); }
+.tag.good { color: #7dd3fc; }
+.tag.warn { color: #fbbf24; }

@@ -71,15 +71,17 @@ DEFAULTS = dict(
     beam_power_kw=250.0, coupling_uN_per_W=60.0, beam_range_km=200.0, divergence_urad=0.3,
     slew_s=4.0, min_dwell_s=2.0, retro_min=0.3, fire_rounds=3,
     lidar_range_km=250.0, lidar_size_sigma=0.08, classify_accuracy=0.85,
-    target_perigee_km=200.0, rotations=100, step_s=60.0, seed=7,
+    target_perigee_km=200.0, step_s=60.0, seed=7,
+    # run each layer until this share of its debris is committed to re-entry, or the time limit
+    target_clear=0.90, max_days=60.0,
     # where to compute: "cpu" (big layers split over the cores) or "gpu" (each layer whole, screening on CUDA)
     compute="cpu",
 )
-LIMITS = dict(layers=(1, 12), stations_total=(1, 3000), rotations=(5, 200), beam_power_kw=(5, 2000),
+LIMITS = dict(layers=(1, 12), stations_total=(1, 3000), target_clear=(0.05, 1.0), max_days=(1.0, 365.0), beam_power_kw=(5, 2000),
               beam_range_km=(20, 600), lidar_range_km=(20, 800), fire_rounds=(1, 6), step_s=(20, 120),
               inclination_deg=(0, 180), include_dead=(0, 1), untracked_multiple=(0.0, 5.0),
               untracked_mass_median_kg=(0.01, 50.0), untracked_mass_sigma=(0.05, 3.0), target_share=(0.01, 1.0))
-REF_ALT_KM = 800.0          # "rotations" are orbits of a station at this altitude (100.9 min)
+REF_ALT_KM = 800.0          # orbits are counted for a station at this altitude (100.9 min)
 MIN_STATIONS = 30           # floor per layer before the rest is shared out by debris count
 V_REL_MAX = 15.5            # km/s, bound on the station-fragment relative speed in LEO
 CHUNK_MAX = 30_000          # targets per parallel job; bigger layers are split into chunks
@@ -367,11 +369,17 @@ def _first_unique(x: torch.Tensor):
 # ----------------------------------------------------------------------
 # layers and station allocation
 # ----------------------------------------------------------------------
+SOLO_PLANES_UP_TO = 12      # up to this many stations in a layer, every station gets its own orbit plane
+
+
 def walker_shape(n: int):
-    """Planes x stations-per-plane for about n stations: close to a square-ish Walker pattern (planes ~ sqrt(8n/9)),
-    with the exact count whenever a neighbouring number of planes allows it."""
+    """Planes x stations-per-plane for about n stations, spread for coverage: all stations in one plane only patrol
+    one ring, so small networks put every station in its own plane, and larger ones use about sqrt(2n) planes
+    (more planes than stations per plane), with the exact count whenever a neighbouring number of planes allows it."""
     n = max(1, int(n))
-    p0 = max(1, int(round(math.sqrt(n * 8.0 / 9.0))))
+    if n <= SOLO_PLANES_UP_TO:
+        return n, 1
+    p0 = max(1, int(round(math.sqrt(2.0 * n))))
     best = None
     for p in range(max(1, p0 - 1), p0 + 2):
         q = max(1, int(round(n / p)))
@@ -580,8 +588,10 @@ def _run_layer(job: dict) -> dict:
     dt = float(o["step_s"])
     half = dt / 2
     p_ref = float(job["p_ref"])
-    n_rot = int(o["rotations"])
+    n_rot = int(math.ceil(o["max_days"] * 86400.0 / p_ref))          # time limit in orbits
     n_steps = int(math.ceil(n_rot * p_ref / dt))
+    n_deb = int((~intact).sum())                                       # the clear target counts debris only
+    target_n = int(math.ceil(float(o["target_clear"]) * n_deb - 1e-9))
     slack = V_REL_MAX * half + 30.0
     r_det_all = R_lidar * (d_true / 0.10).clamp(0.3, 3.0) ** 0.5          # small fragments are only seen closer
     r_scr_max = max(R_beam, R_lidar * math.sqrt(3.0)) + slack
@@ -594,7 +604,8 @@ def _run_layer(job: dict) -> dict:
     seg = {k: [] for k in ("obj", "t", "a", "e", "i", "raan", "argp", "M", "t_first", "station")}
     det = {k: [] for k in DET_COLS}
     timeline = []
-    acc = dict(shots=0, energy=0.0)
+    acc = dict(shots=0, energy=0.0, deb_doomed=int((doomed & ~intact).sum()))
+    t_stop = 0.0 if acc["deb_doomed"] >= target_n else None           # layer done (target reached)
     # playback recording: shots are merged per pass (and, for heavy objects, until DV_RECORD m/s add up),
     # so the 3-D view gets one new orbit per pass instead of one per 60 s step
     pend_first = torch.full((n,), -1.0, dtype=DTYPE)     # first shot not yet recorded
@@ -635,7 +646,7 @@ def _run_layer(job: dict) -> dict:
     tracked_s = tracked.to(sdev)
     raan_p_s, u_p0_s = raan_p.to(sdev), u_p0.to(sdev)
     step = 0
-    while step < n_steps:
+    while step < n_steps and t_stop is None:
         nb = min(B, n_steps - step)
         tb = (torch.arange(step, step + nb, dtype=DTYPE) + 0.5) * dt
         tb_list = tb.tolist()
@@ -777,10 +788,14 @@ def _run_layer(job: dict) -> dict:
                             doomed[dn] = True
                             t_doom[dn] = t_mid[down]
                             t_reentry[dn] = t_mid[down] + decay_days(hp[down], apogee_alt(orbits.a[dn], orbits.e[dn])) * 86400
+                            acc["deb_doomed"] += int((~intact[dn]).sum())
                     shot_now[p_obj] = False
             if t >= next_rot * p_ref:
                 snapshot(next_rot, t)
                 next_rot += 1
+            if acc["deb_doomed"] >= target_n:                 # this layer reached the clear target
+                t_stop = t + half
+                break
         flush(tb_list[-1] + half)
         if on_gpu and bool(dirty.any()):
             scr.copy_from(orbits, torch.nonzero(dirty).squeeze(-1))
@@ -788,6 +803,11 @@ def _run_layer(job: dict) -> dict:
             _PROGRESS[slot] = step / n_steps
             if _PROGRESS_CB is not None and (step // B) % 25 == 0:
                 _PROGRESS_CB()
+        if t_stop is not None:
+            break
+    reached = t_stop is not None
+    if t_stop is None:
+        t_stop = n_steps * dt
     flush(0.0, final=True)
     while next_rot <= n_rot:
         snapshot(next_rot, next_rot * p_ref)
@@ -808,6 +828,7 @@ def _run_layer(job: dict) -> dict:
         stations=dict(a=cpu(st_el.a), i=cpu(st_el.i), raan=cpu(st_el.raan), M0=cpu(st_el.M0),
                       plane=cpu(st_plane), fire_s=cpu(st_fire_s), shots=cpu(st_shots)),
         timeline=timeline, energy_J=acc["energy"], shots_total=acc["shots"],
+        t_stop=float(t_stop), reached=bool(reached), n_deb=n_deb, target_n=target_n,
     )
 
 
@@ -906,7 +927,9 @@ def _combine_chunks(parts):
     off = np.concatenate([[0], np.cumsum([p["n"] for p in parts])])
     out = dict(layer=parts[0]["layer"], n=int(off[-1]), natural=sum(p["natural"] for p in parts),
                elapsed=max(p["elapsed"] for p in parts), steps=parts[0]["steps"],
-               energy_J=sum(p["energy_J"] for p in parts), shots_total=sum(p["shots_total"] for p in parts))
+               energy_J=sum(p["energy_J"] for p in parts), shots_total=sum(p["shots_total"] for p in parts),
+               t_stop=max(p["t_stop"] for p in parts), reached=all(p["reached"] for p in parts),
+               n_deb=sum(p["n_deb"] for p in parts), target_n=sum(p["target_n"] for p in parts))
     for key in ("base", "t_detect", "t_doom", "t_reentry", "mass", "mass_est", "size", "tracked", "known", "doomed",
                 "shots", "dv", "mat", "kind"):
         out[key] = np.concatenate([p[key] for p in parts])
@@ -1011,7 +1034,12 @@ def _merge(o, layers, members, res, pop, p_ref):
     dets = np.stack([dg[k] for k in DET_COLS], 1)
     dets = dets[np.argsort(dets[:, 0], kind="stable")].astype(np.float32)
 
-    # timeline: sum over layers per rotation ("doomed_debris" = debris committed to re-entry)
+    # timeline: sum over layers per rotation ("doomed_debris" = debris committed to re-entry).
+    # Layers stop when they reach the clear target; the run ends when the last one does (or at the limit).
+    t_end = max((r["t_stop"] for r in res), default=0.0)
+    end_rot = max(1, min(len(res[0]["timeline"]) - 1, int(math.ceil(t_end / p_ref - 1e-9))))
+    for r in res:
+        r["timeline"] = r["timeline"][:end_rot + 1]
     n_rows = len(res[0]["timeline"])
     keys = ("remaining", "doomed", "remaining_dead", "doomed_dead", "reentered", "unknown", "known_untracked", "shots", "energy_J")
     timeline = []
@@ -1031,7 +1059,7 @@ def _merge(o, layers, members, res, pop, p_ref):
                 return row["rotation"]
         return None
 
-    T_run = int(o["rotations"]) * p_ref
+    T_run = max(t_end, 1.0)
     st_fire = np.concatenate([r["stations"]["fire_s"] for r in res])
     layer_rows = []
     for k, (lay, r) in enumerate(zip(layers, res)):
@@ -1054,6 +1082,9 @@ def _merge(o, layers, members, res, pop, p_ref):
             shots=int(r["shots_total"]), energy_MWh=r["energy_J"] / 3.6e9,
             duty=_f(r["stations"]["fire_s"].mean() / T_run) if len(r["stations"]["fire_s"]) else 0.0,
             natural=r["natural"], compute_s=r["elapsed"],
+            # "cleared": no debris (left) in the layer; "reached": clear target met; "not reached": time limit hit
+            status=("cleared" if int((~d_k & ~dead_k).sum()) == 0 else ("reached" if r["reached"] else "not reached")),
+            days_to_target=(r["t_stop"] / 86400 if r["reached"] else None), stop_days=r["t_stop"] / 86400,
             remaining_by_rotation=[row["remaining"] for row in r["timeline"]],
             remaining_debris_by_rotation=[row["remaining"] - row["remaining_dead"] for row in r["timeline"]],
         ))
@@ -1083,7 +1114,12 @@ def _merge(o, layers, members, res, pop, p_ref):
         objects_full=pop["counts"]["total"],
         population=pop["counts"], kinds=kinds,
         tracked=int(tracked.sum()), untracked_total=int((~tracked).sum()), untracked_debris=int(((~tracked) & is_deb).sum()),
-        layers=L, stations=S_tot, period_min=p_ref / 60, ref_alt_km=REF_ALT_KM, rotations=int(o["rotations"]),
+        layers=L, stations=S_tot, period_min=p_ref / 60, ref_alt_km=REF_ALT_KM, rotations=int(end_rot),
+        target_clear=float(o["target_clear"]), max_days=float(o["max_days"]),
+        target_reached=bool(all(r["reached"] for r in res)),
+        days_to_target=(t_end / 86400 if all(r["reached"] for r in res) else None),
+        rotations_to_target=rot_to(timeline, float(o["target_clear"]), n_deb, "doomed_debris"),
+        layers_cleared=int(sum(1 for r in res if r["n_deb"] == 0 or int((~r["doomed"] & (r["kind"] != KIND_DEAD)).sum()) == 0)),
         days=T_run / 86400, force_N=F,
         removed=int(doomed.sum()), removed_share=_f(doomed.mean()) if N else 1.0, remaining=int(left.sum()),
         debris_removed=int((doomed & is_deb).sum()), debris_share=_f((doomed & is_deb).sum() / n_deb) if n_deb else 1.0,

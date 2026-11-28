@@ -62,8 +62,8 @@ Use the side view in the pitch. It is the brief's own cross-section diagram, bro
 
 ## Clearing all of LEO: the plasma-beam network
 
-A second, more ambitious layer for SWEEP. 538 beam stations are planted in 9 altitude layers that span the CSV
-altitudes of LEO (234 to 2,000 km), more of them where there is more debris. **Every LEO target is simulated, none
+A second, more ambitious layer for SWEEP. 536 beam stations are planted in 9 altitude layers that span the CSV
+altitudes of LEO (234 to 2,000 km), more of them where there is more debris, spread over many orbit planes. **Every LEO target is simulated, none
 sampled:** 168,033 tracked and 21,967 untracked debris objects and 42,000 dead satellites from satellites.csv (with their
 CSV masses and altitudes), plus 146,066 added untracked pieces so that untracked debris = 1x the tracked debris
 (slider; random log-normal masses with their own median, spread and seed). 378,066 targets in total. Each station:
@@ -77,16 +77,15 @@ CSV masses and altitudes), plus 146,066 added untracked pieces so that untracked
    estimate says is needed.
 4. **Drops** it: once the perigee is below 200 km the atmosphere takes over and the target burns up within days.
 
-| Result (defaults, PyTorch simulation) | Value |
+| Result (defaults: clear 90% in every layer, 60-day limit) | Value |
 |---|---|
-| Half the debris cleared | orbit 9 (0.6 days) |
-| 90% of the debris cleared | orbit 57 (4.0 days) |
-| After 100 orbits (7 days) | 94.9% of 336,066 debris objects committed to re-entry |
-| Dense layers (234 to 1,020 km) | 95 to 99.7% clear |
-| Sparse layers above 1,410 km (32 stations each) | 73 to 78%: need more stations or time |
-| Untracked objects found | 173,582 of 173,900 |
-| Dead satellites brought down | 47 of 42,000 (about a tonne each: tug targets) |
-| Beam energy | about 5,700 MWh |
+| Target reached in every layer | after 22.8 days (orbit 326) |
+| Half of all debris cleared | orbit 9 (0.6 days) |
+| Busy layers (234 to 1,019 km) | 90% within 1.1 to 4.1 days |
+| Sparse layers above 1,410 km (32 stations each) | 90% after 17 to 23 days |
+| Untracked objects found | 173,565 of 173,900 |
+| Dead satellites brought down | 2 of 42,000 (about a tonne each: tug targets) |
+| Beam energy | about 3,300 MWh |
 
 Talking point: **collision avoidance cannot handle untracked fragments, but a network that can see them up close
 and push them down removes the threat at its source. Heavy dead satellites still need the tugs.**

@@ -477,11 +477,12 @@ const BEAM_CONTROLS = [
   ["beam_range_km", "Beam range", 50, 400, 10, " km"],
   ["lidar_range_km", "LiDAR range", 100, 500, 10, " km"],
   ["classify_accuracy", "Material classifier accuracy", 0.5, 0.99, 0.01, ""],
-  ["rotations", "Orbits to simulate", 10, 200, 10, ""],
+  ["target_clear", "Clear target (debris in each layer)", 0.5, 1, 0.01, ""],
+  ["max_days", "Time limit", 3, 120, 1, " days"],
   ["compute", "Run on", "select", [["cpu", "CPU cores (parallel)"], ["gpu", "NVIDIA GPU (CUDA)"]]],
 ];
 
-const PCT_KEYS = new Set(["classify_accuracy", "target_share"]);
+const PCT_KEYS = new Set(["classify_accuracy", "target_share", "target_clear"]);
 
 function beamControlsHtml(list, o) {
   const fmtV = (key, v, unit) => (PCT_KEYS.has(key) ? Math.round(v * 100) + "%" : (+v).toLocaleString() + unit);
@@ -535,7 +536,8 @@ export function renderBeam(app) {
     <div class="formgrid">${beamControlsHtml(BEAM_CONTROLS, o)}</div>
     <div class="hint">About ${o.stations_total} station${o.stations_total > 1 ? "s" : ""} in ${Math.min(o.layers, o.stations_total)}
       layer${Math.min(o.layers, o.stations_total) > 1 ? "s" : ""} (each layer needs at least one station). Push on a target: ${F} N.
-      A new setting runs the full simulation on the server: a few minutes, longer with more targets or orbits.
+      Each layer runs until its clear target is reached (then its stations stand by) or until the time limit.
+      A new setting runs the full simulation on the server: a few minutes, longer with more targets, a higher target or a longer limit.
       On the CPU big layers are split into parallel jobs (each needs about 0.4 GB of free memory); on the GPU each layer
       runs whole, one after another. Both take about 5 minutes for 1 layer of 60 stations: the minute-by-minute fire
       control runs on the CPU either way, the GPU speeds up propagating and screening every object.</div>
@@ -575,6 +577,15 @@ export function renderBeam(app) {
   if (B.result && !B.loading) renderBeamResult(app, B.result);
 }
 
+const fmtDays = (d) => (d === null || d === undefined ? "n/a" : d < 1 ? `${(d * 24).toFixed(1)} h` : `${d.toFixed(1)} days`);
+
+/** Status of one layer: cleared (no debris left), target reached (and when), or not reached by the time limit. */
+function layerStatus(L, s) {
+  if (L.status === "cleared") return `<span class="tag ok">Cleared</span>`;
+  if (L.status === "reached") return `<span class="tag good">${pct(s.target_clear, 0)} in ${fmtDays(L.days_to_target)}</span>`;
+  return `<span class="tag warn">Not reached in ${fmtDays(L.stop_days)}</span>`;
+}
+
 function renderBeamResult(app, r) {
   const M = r.meta, s = M.summary;
   const orbitTxt = (x) => (x === null || x === undefined ? "not reached" : `orbit ${x} (${(x * s.period_min / 60 / 24).toFixed(1)} days)`);
@@ -584,10 +595,12 @@ function renderBeamResult(app, r) {
   const layerRows = M.layers.map((L, k) => `<tr><td><span class="sw" style="background:${LAYER_COLS[k % LAYER_COLS.length]}"></span>
     ${L.band_lo_km.toFixed(0)} to ${L.band_hi_km.toFixed(0)} km</td><td class="r">${L.stations} (${L.planes} x ${L.per_plane})</td>
     <td class="r">${fmtInt(L.debris)}</td><td class="r">${fmtInt(L.dead)}</td><td class="r">${pct(L.debris_share, 1)}</td>
-    <td class="r">${L.rotations_to_90 ?? "n/a"}</td></tr>`).join("");
+    <td>${layerStatus(L, s)}</td></tr>`).join("");
   $("#bm-out").innerHTML = `
     <div class="kpis" style="margin-top:6px">
-      <div class="kpi wide"><div class="k">Debris in LEO cleared after ${s.rotations} orbits (${s.days.toFixed(1)} days)</div>
+      <div class="kpi wide"><div class="k">${s.target_reached
+          ? `Target reached: ${pct(s.target_clear, 0)} of the debris in every layer cleared in ${fmtDays(s.days_to_target)}`
+          : `Target ${pct(s.target_clear, 0)} not reached in every layer within ${fmtDays(s.max_days)}`}</div>
         <div class="surv good">${(s.debris_share * 100).toFixed(1)}%</div>
         <div class="bar-surv"><div style="width:${(s.debris_share * 100).toFixed(1)}%"></div></div>
         <div class="d muted">${fmtInt(s.debris_removed)} of ${fmtInt(s.debris_total)} debris objects sent to re-entry, plus
@@ -596,8 +609,9 @@ function renderBeamResult(app, r) {
             : `All ${fmtInt(s.objects_total)} targets simulated, none sampled.`}
           Median ${fmtNum(s.reentry_days_median)} days from the last pass to burn-up.
           Computed in ${fmtInt(s.compute_s)} s on ${s.device === "cpu" || !s.device ? "the CPU" : "the GPU (" + s.device + ")"}.</div></div>
-      <div class="kpi"><div class="k">Half of the debris</div><div class="v">${s.rotations_to_50 ?? "n/a"}</div><div class="d muted">${orbitTxt(s.rotations_to_50)}</div></div>
-      <div class="kpi"><div class="k">90% of the debris</div><div class="v">${s.rotations_to_90 ?? "n/a"}</div><div class="d muted">${orbitTxt(s.rotations_to_90)}</div></div>
+      <div class="kpi"><div class="k">Time to ${pct(s.target_clear, 0)} in every layer</div><div class="v">${s.target_reached ? fmtDays(s.days_to_target) : "not reached"}</div>
+        <div class="d muted">${s.target_reached ? `orbit ${s.rotations}` : `stopped at the ${fmtDays(s.max_days)} limit`}; ${s.layers_cleared} of ${s.layers} layers fully cleared</div></div>
+      <div class="kpi"><div class="k">Half of all debris</div><div class="v">${s.rotations_to_50 ? fmtDays(s.rotations_to_50 * s.period_min / 1440) : "n/a"}</div><div class="d muted">${orbitTxt(s.rotations_to_50)}</div></div>
       <div class="kpi"><div class="k">Untracked found by LiDAR</div><div class="v">${fmtInt(s.untracked_detected)}</div><div class="d muted">of ${fmtInt(s.untracked_total)}; ${fmtInt(s.untracked_removed)} removed</div></div>
       <div class="kpi"><div class="k">Mass estimate error</div><div class="v">${pct(s.mass_error_fused)}</div><div class="d muted">${pct(s.mass_error_single_look)} after one scan, improved by sharing scans</div></div>
       <div class="kpi"><div class="k">Beam shots</div><div class="v">${fmtInt(s.shots)}</div><div class="d muted">${fmtInt(s.passes)} passes; ${fmtNum(s.mean_shots_per_fragment)} shots and ${fmtInt(s.mean_dv_per_fragment)} m/s per debris object</div></div>
@@ -610,7 +624,7 @@ function renderBeamResult(app, r) {
       dead satellites come straight from the CSV (mass_kg, altitude_km, inclination, node, eccentricity). ${fmtInt(P.untracked_debris_added)} untracked
       pieces were added to reach ${M.options.untracked_multiple} x the tracked debris.</p>
     <h3>Layers</h3>
-    <table class="t"><thead><tr><th>Altitude band</th><th class="r">Stations</th><th class="r">Debris</th><th class="r">Dead sats</th><th class="r">Debris cleared</th><th class="r">90% at orbit</th></tr></thead>
+    <table class="t"><thead><tr><th>Altitude band</th><th class="r">Stations</th><th class="r">Debris</th><th class="r">Dead sats</th><th class="r">Debris cleared</th><th>Status</th></tr></thead>
       <tbody>${layerRows}</tbody></table>
     <p class="hint">The bands split the CSV altitude range (${M.layers[0].band_lo_km.toFixed(0)} to ${M.layers[M.layers.length - 1].band_hi_km.toFixed(0)} km) into equal slices;
       each layer's stations orbit at the middle of its band and handle the objects in it.</p>
@@ -629,7 +643,9 @@ function renderBeamResult(app, r) {
       ${pct(s.mass_error_single_look)} to ${pct(s.mass_error_fused)}.</p>
     <h3>Assumptions</h3>
     <ul class="tight">
-      <li>Stations are already in orbit (no launch modelled): ${fmtInt(s.stations)} in ${s.layers} layers, Walker patterns at ${M.options.inclination_deg}°.</li>
+      <li>Stations are already in orbit (no launch modelled): ${fmtInt(s.stations)} in ${s.layers} layers at ${M.options.inclination_deg}°,
+        spread over many orbit planes (up to 12 stations each get their own plane) so they sweep the whole shell, not one ring.</li>
+      <li>Each layer stops when ${pct(s.target_clear, 0)} of its debris is committed to re-entry, or after ${fmtDays(s.max_days)}.</li>
       <li>Push = beam power x momentum coupling (${M.options.coupling_uN_per_W} µN/W, lab-measured range 20 to 100 µN/W for laser ablation).</li>
       <li>A station fires only when the push points backwards along the target's motion, serves up to ${M.options.fire_rounds} targets per minute
         one after another, and stops when its mass estimate says the job is done. Light debris goes first.</li>
@@ -640,7 +656,7 @@ function renderBeamResult(app, r) {
   const series = M.layers.map((L, k) => ({ label: `${L.band_lo_km.toFixed(0)} to ${L.band_hi_km.toFixed(0)} km`,
     data: L.remaining_debris_by_rotation, color: LAYER_COLS[k % LAYER_COLS.length] }));
   series.push({ label: "untracked, not yet found", data: tl.map((x) => x.unknown), color: "#e879f9", dash: [4, 4] });
-  lineChart($("#bm-remaining"), tl.map((x) => x.rotation), series, { xtitle: "orbits of the stations", ytitle: "debris left" });
+  lineChart($("#bm-remaining"), tl.map((x) => (x.rotation * s.period_min / 1440).toFixed(1)), series, { xtitle: "days", ytitle: "debris left" });
   const bm = s.by_mass;
   barChart($("#bm-mass"), bm.map((x) => x.cls), [
     { label: "targets", data: bm.map((x) => x.total), color: "#475569" },

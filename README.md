@@ -87,7 +87,7 @@ results/                        generated report and figures
   slot against the tracked catalogue, flies the ascent, parking orbit, transfer and final orbit, and reports the
   survival % per phase and per band. The globe switches to a launch view (rocket, trajectory, burns) with a live
   **side view** of every band underneath. Click or drag in the side view to scrub through the flight.
-- **Beam network:** plasma-beam stations in altitude layers across all of LEO (538 by default; any number from 1 up). Every LEO debris
+- **Beam network:** plasma-beam stations in altitude layers across all of LEO (536 by default; any number from 1 up). Every LEO debris
   object and dead satellite in the CSV is a target with its CSV mass and altitude, plus added untracked debris
   (a multiple of the tracked debris, with random masses): 378,066 targets, none sampled. Stations find untracked
   objects with LiDAR and a camera (size, material, mass estimate shared over the network) and fire beam pulses that
