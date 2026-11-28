@@ -334,6 +334,14 @@ body.lab-mode #layerbar, body.lab-mode #timebar { display: none; }
 }
 #beam-legend .item { display: flex; align-items: center; gap: var(--s2); margin: 3px 0; }
 #beam-legend .sw { width: 8px; height: 8px; border-radius: 2px; flex: 0 0 8px; }
+#beam-legend .sw.sq { transform: rotate(45deg); border-radius: 1px; }
+#beam-bar { flex-wrap: wrap; row-gap: 6px; }
+#beam-bar select { max-width: 150px; }
+#tab-beam .sw { display: inline-block; width: 8px; height: 8px; border-radius: 2px; margin-right: 6px; vertical-align: middle; }
+#tab-beam .formgrid select { width: 100%; }
+.prog-row { display: grid; grid-template-columns: 64px 1fr 40px; gap: var(--s2); align-items: center; margin: 4px 0; font-size: 11px; }
+.prog-row .bar-surv { margin: 0; }
+.prog-row .bar-surv div { transition: width 0.4s; }
 #beam-legend .legend-hint { color: var(--muted); font-size: 10.5px; margin-top: 6px; padding-top: 6px; border-top: 1px solid var(--line); font-family: var(--mono); }
 body.beam-mode #layerbar, body.beam-mode #timebar, body.beam-mode #view-controls, body.beam-mode #legend { display: none; }
 .surv { font-size: 30px; font-weight: 700; font-variant-numeric: tabular-nums; margin-top: var(--s1); }

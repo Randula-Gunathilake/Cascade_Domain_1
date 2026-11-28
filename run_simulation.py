@@ -28,6 +28,7 @@ import torch
 ROOT = Path(__file__).resolve().parent
 sys.path.insert(0, str(ROOT))
 
+from sim import beam as beam_net  # noqa: E402
 from sim.config import BASELINE_OVERRIDES, SimParams  # noqa: E402
 from sim.service import VIZ_DATA, SimService, _clean  # noqa: E402
 from sim.uncertainty import monte_carlo_cloud  # noqa: E402
@@ -309,34 +310,64 @@ def write_launch_report(launches):
 def write_beam_report(beam):
     s = beam["summary"]
     o = beam["options"]
+    P = s["population"]
     pct = lambda r: "not reached" if r is None else f"orbit {r} ({r * s['period_min'] / 60 / 24:.1f} days)"
-    L = ["", "## Plasma-beam network: clearing one LEO shell", "",
-         f"{s['stations']} beam stations ({o['planes']} planes of {o['per_plane']}, {o['inclination_deg']:.0f} deg) "
-         f"planted at {o['shell_center_km']:.0f} km, {o['beam_power_kw']:.0f} kW beams, {s['force_N']:.0f} N push on target, "
-         f"{o['beam_range_km']:.0f} km beam range, {o['lidar_range_km']:.0f} km LiDAR range.", "",
+    L = ["", "## Plasma-beam network: clearing all of LEO", "",
+         f"{s['stations']} beam stations in {s['layers']} altitude layers (equal slices of the CSV altitude range, "
+         f"{beam['layers'][0]['band_lo_km']:.0f} to {beam['layers'][-1]['band_hi_km']:.0f} km), {o['inclination_deg']:.0f} deg, "
+         f"{o['beam_power_kw']:.0f} kW beams, {s['force_N']:.0f} N push on target, {o['beam_range_km']:.0f} km beam range, "
+         f"{o['lidar_range_km']:.0f} km LiDAR range. Every target is simulated (none sampled).", "",
+         "| Targets (satellites.csv, LEO) | Objects |", "|---|---:|",
+         f"| Tracked debris (CSV mass and altitude) | {P['tracked_debris']:,} |",
+         f"| Untracked debris in the CSV | {P['untracked_debris_csv']:,} |",
+         f"| Untracked debris added ({o['untracked_multiple']} x tracked, log-normal mass: median {o['untracked_mass_median_kg']} kg, "
+         f"spread {o['untracked_mass_sigma']}, seed {o['untracked_seed']}) | {P['untracked_debris_added']:,} |",
+         f"| Dead satellites (CSV mass and altitude; {P['dead_untracked']:,} untracked) | {P['dead_tracked'] + P['dead_untracked']:,} |",
+         f"| Total | {P['total']:,} |", "",
          "| Metric | Value |", "|---|---:|",
-         f"| Fragments in the {s['shell_lo_km']:.0f}-{s['shell_hi_km']:.0f} km shell | {s['fragments_in_shell']:,} |",
-         f"| Removed after {s['rotations']} orbits ({s['days']:.1f} days) | {s['removed']:,.0f} ({s['removed_share']:.1%}) |",
-         f"| 50% cleared | {pct(s['rotations_to_50'])} |",
-         f"| 90% cleared | {pct(s['rotations_to_90'])} |",
-         f"| Untracked fragments found by LiDAR | {s['untracked_detected']:,.0f} of {s['untracked_total']:,.0f} |",
+         f"| Debris sent to re-entry after {s['rotations']} orbits ({s['days']:.1f} days) | {s['debris_removed']:,} of {s['debris_total']:,} ({s['debris_share']:.1%}) |",
+         f"| Dead satellites brought down | {s['dead_removed']:,} of {s['dead_total']:,} |",
+         f"| 50% of the debris | {pct(s['rotations_to_50'])} |",
+         f"| 90% of the debris | {pct(s['rotations_to_90'])} |",
+         f"| 99% of the debris | {pct(s['rotations_to_99'])} |",
+         f"| Untracked objects found by LiDAR | {s['untracked_detected']:,} of {s['untracked_total']:,} |",
          f"| Mass estimate error, one scan / network fused | {s['mass_error_single_look']:.0%} / {s['mass_error_fused']:.0%} |",
-         f"| Beam shots | {s['shots']:,.0f} |",
-         f"| Average push per removed fragment | {s['mean_dv_per_fragment']:.0f} m/s over {s['mean_shots_per_fragment']:.1f} shots |",
+         f"| Beam shots (passes) | {s['shots']:,} ({s['passes']:,}) |",
          f"| Beam energy used | {s['energy_MWh']:,.0f} MWh |",
-         f"| Median time from final shot to re-entry | {s['reentry_days_median']:.1f} days |",
-         f"| Left in the shell (over 20 kg) | {s['remaining']:,.0f} ({s['remaining_heavy']:,.0f}) |", "",
-         "| Mass class | In shell | Removed |", "|---|---:|---:|"]
+         f"| Debris left (over 20 kg) | {s['debris_remaining']:,} ({s['remaining_heavy']:,}) |",
+         f"| Compute time | {s['compute_s']:.0f} s |", "",
+         "| Altitude band | Stations | Debris | Dead satellites | Debris cleared | 90% at orbit |", "|---|---:|---:|---:|---:|---:|"]
+    for row in beam["layers"]:
+        L.append(f"| {row['band_lo_km']:.0f} to {row['band_hi_km']:.0f} km | {row['stations']} | {row['debris']:,} | {row['dead']:,} | "
+                 f"{row['debris_share']:.1%} | {row['rotations_to_90'] if row['rotations_to_90'] is not None else 'not reached'} |")
+    L += ["", "| Mass class | Targets | Removed |", "|---|---:|---:|"]
     for row in s["by_mass"]:
-        L.append(f"| {row['cls']} | {row['total']:,.0f} | {row['removed']:,.0f} |")
+        L.append(f"| {row['cls']} | {row['total']:,} | {row['removed']:,} |")
     with open(RESULTS / "REPORT.md", "a", encoding="utf-8") as f:
         f.write(chr(10).join(L) + chr(10))
+
+
+def run_beam_default(svc_cat, rerun=False):
+    """Default beam network run for the viewer (viz/data/beam_default/). Reused when it is already there."""
+    out_dir = VIZ_DATA / "beam_default"
+    meta = beam_net.read_meta(out_dir)
+    if meta is not None and meta.get("options") == beam_net.normalise({}) and not rerun:
+        print("   beam network: reusing viz/data/beam_default (use --rerun-beam to recompute)")
+        return meta
+    last = [0.0]
+
+    def prog(p):
+        if time.time() - last[0] > 15:
+            last[0] = time.time()
+            print("   beam layers " + " ".join(f"{x:.0%}" for x in p), flush=True)
+    return beam_net.simulate(svc_cat, {}, out_dir=out_dir, progress=prog)
 
 
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--set", action="append", help="override a parameter, e.g. --set adr_per_year=300")
     ap.add_argument("--quick", action="store_true", help="skip demo search and RK4 validation")
+    ap.add_argument("--rerun-beam", action="store_true", help="recompute the default beam network run (a few minutes)")
     args = ap.parse_args()
     p = SimParams(parse_sets(args.set))
     t0 = time.time()
@@ -370,12 +401,12 @@ def main():
         sv = launches[tgt]["survival"]
         print(f"   {tgt:9s} from {site:11s}: survival to orbit {sv['to_final_orbit']:.2%}, "
               f"{sv['open_windows']}/{sv['candidates']} launch slots open [{time.time() - t:.1f} s]")
-    print("   plasma-beam network clearing the 750-850 km shell")
+    print("   plasma-beam network: every LEO debris object and dead satellite")
     t = time.time()
-    beam = svc.beam({})
+    beam = run_beam_default(svc.cat, args.rerun_beam)
     bs = beam["summary"]
-    print(f"   beam network: {bs['removed_share']:.1%} of {bs['fragments_in_shell']:,} fragments removed in "
-          f"{bs['rotations']} orbits ({bs['days']:.1f} days) [{time.time() - t:.0f} s]")
+    print(f"   beam network: {bs['debris_share']:.1%} of {bs['debris_total']:,} debris objects and {bs['dead_removed']:,} of "
+          f"{bs['dead_total']:,} dead satellites removed in {bs['rotations']} orbits ({bs['days']:.1f} days) [{time.time() - t:.0f} s]")
     print("[7/7] writing report, figures and viewer data")
     files = make_figures(env, proj, sens, demo_obj, enc)
     out = dict(params=p.to_dict(), summary=svc.get_summary(), environment=env, projection=proj,
@@ -388,7 +419,6 @@ def main():
     (RESULTS / "summary.json").write_text(json.dumps(_clean(out), allow_nan=False), encoding="utf-8")
     write_launch_report(launches)
     write_beam_report(beam)
-    (VIZ_DATA / "beam_default.json").write_text(json.dumps(beam, allow_nan=False, separators=(",", ":")), encoding="utf-8")
     offline = dict(schema=svc.schema(), summary=out["summary"], environment=env, projection=proj, launches=launches,
                    launch_options=svc.launch_options(),
                    lever_sensitivity=sens, demo_satellites=demos, demo_object=demo_obj, encounters=enc,

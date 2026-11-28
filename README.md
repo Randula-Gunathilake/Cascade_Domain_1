@@ -68,10 +68,13 @@ results/                        generated report and figures
   slot against the tracked catalogue, flies the ascent, parking orbit, transfer and final orbit, and reports the
   survival % per phase and per band. The globe switches to a launch view (rocket, trajectory, burns) with a live
   **side view** of every band underneath. Click or drag in the side view to scrub through the flight.
-- **Beam network:** 72 plasma-beam stations planted in the 750 to 850 km shell. They find untracked fragments with
-  LiDAR and a camera (size, material, mass estimate shared over the network), and fire beam pulses that slow each
-  fragment until it falls and burns up. Watch the shell clear orbit by orbit, follow one station up close, change
-  the number of stations, beam power or range and press Run (about 1 minute).
+- **Beam network:** plasma-beam stations in altitude layers across all of LEO (529 by default). Every LEO debris
+  object and dead satellite in the CSV is a target with its CSV mass and altitude, plus added untracked debris
+  (a multiple of the tracked debris, with random masses): 378,066 targets, none sampled. Stations find untracked
+  objects with LiDAR and a camera (size, material, mass estimate shared over the network) and fire beam pulses that
+  slow each target until it falls and burns up. Pick a layer, show debris or dead satellites, follow the busiest
+  station, or change the targets and the network and press Run (a few minutes, with progress per layer).
+  `run_simulation.py` reuses the default run in `viz/data/beam_default/`; add `--rerun-beam` to recompute it.
 
 ## Changing parameters in the batch run
 

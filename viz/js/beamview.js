@@ -1,21 +1,28 @@
-// Plasma-beam network playback: stations, fragments (with their real post-shot orbits),
-// beam shots, LiDAR scans and network links, driven by the PyTorch simulation output.
+// Plasma-beam network playback. Every LEO target (debris, dead satellites, added untracked debris) is drawn
+// on the GPU and follows its real orbit from the PyTorch run: the base orbit, then a new element set after
+// every beam pass (looked up in a float texture, with a smooth glide during the pass). Stations, beam
+// passes, LiDAR scans and network links are drawn on top.
 import * as THREE from "three";
 import { CSS2DObject } from "three/addons/renderers/CSS2DRenderer.js";
-import { RE, KM, MU, rates, solveKepler, positionAt, toScene, exaggerate } from "./kepler.js";
+import { RE, KM, MU, J2, positionAt, toScene, exaggerate } from "./kepler.js";
 import { makeBeamStation, screenScale } from "./models.js";
 import { LineSegments2 } from "three/addons/lines/LineSegments2.js";
 import { LineSegmentsGeometry } from "three/addons/lines/LineSegmentsGeometry.js";
 import { LineMaterial } from "three/addons/lines/LineMaterial.js";
 
-const COL = {
-  unknown: new THREE.Color("#c026d3"),
-  found: new THREE.Color("#f0abfc"),
-  tracked: new THREE.Color("#9fb4cc"),
-  hit: new THREE.Color("#fde68a"),
-  falling: new THREE.Color("#fb923c"),
-  burning: new THREE.Color("#ef4444"),
+export const OBJ_STRIDE = 16;   // a e i raan argp M t_detect t_doom t_reentry mass mass_est size code layer seg_start seg_count
+export const SEG_STRIDE = 8;    // t a e i raan argp M t_first   (orbit after the pass that ran from t_first to t)
+export const SHOT_STRIDE = 3;   // segment station obj           (passes in time order)
+export const DET_STRIDE = 10;   // t station obj range d_true d_est m_true m_est mat_true mat_est
+const SEG_TEX_W = 4096;
+const BEAM_LEAD_S = 120;        // a pass beam is drawn up to this long before the pass ends
+
+export const BEAM_COL = {
+  tracked: "#9fb4cc", unknown: "#c026d3", found: "#f0abfc", hit: "#fde68a", falling: "#fb923c", burning: "#ef4444",
+  dead: "#f59e0b", deadUnknown: "#b45309",
 };
+export const LAYER_COLS = ["#38bdf8", "#2dd4bf", "#a3e635", "#facc15", "#fb923c", "#f472b6", "#c084fc",
+  "#60a5fa", "#34d399", "#fbbf24", "#f87171", "#a78bfa"];
 
 function label(text, cls = "label3d small") {
   const d = document.createElement("div");
@@ -24,7 +31,115 @@ function label(text, cls = "label3d small") {
   return new CSS2DObject(d);
 }
 
-const vert = /* glsl */ `
+// ---------------------------------------------------------------- fragment shader (all fragments)
+const fragVert = /* glsl */ `
+  #include <common>
+  #include <logdepthbuf_pars_vertex>
+  attribute vec4 aOrb;     // a, e, i, raan
+  attribute vec4 aOrb2;    // argp, M, t_detect, t_doom
+  attribute vec4 aOrb3;    // t_reentry, mass, mass_est, size
+  attribute vec4 aFlags;   // code (tracked + 2 kind), layer, seg_start, seg_count
+  uniform highp sampler2D uSeg;
+  uniform int uSegW; uniform int uLayer; uniform int uKindMask;
+  uniform float uTime; uniform float uExag; uniform float uPixelRatio; uniform float uFlash; uniform float uSize;
+  uniform vec3 uCol[8];    // tracked, unknown, found, hit, falling, burning, dead, dead unknown
+  varying vec3 vColor; varying float vAlpha;
+  const float MUc = ${MU.toFixed(4)}; const float REc = ${RE.toFixed(3)}; const float J2c = ${J2};
+  vec4 segTex(int k) { return texelFetch(uSeg, ivec2(k % uSegW, k / uSegW), 0); }
+  // Kepler + secular J2 position [km, ECI] of an element set dt seconds after its epoch
+  vec3 kep(float a, float e, float inc, float raan, float argp, float M0, float dt) {
+    float n = sqrt(MUc / (a * a * a));
+    float p = a * (1.0 - e * e);
+    float kk = 1.5 * J2c * (REc / p) * (REc / p) * n;
+    float si = sin(inc), ci = cos(inc);
+    float Md = n + kk * sqrt(1.0 - e * e) * (1.0 - 1.5 * si * si);
+    float M = mod(M0 + Md * dt, 6.28318530718);
+    float E = M + e * sin(M);
+    for (int it = 0; it < 4; it++) { E = E - (E - e * sin(E) - M) / (1.0 - e * cos(E)); }
+    float cE = cos(E), sE = sin(E);
+    float xp = a * (cE - e), yp = a * sqrt(1.0 - e * e) * sE;
+    float O = raan - kk * ci * dt, w = argp + kk * (2.0 - 2.5 * si * si) * dt;
+    float cO = cos(O), sO = sin(O), cw = cos(w), sw = sin(w);
+    vec3 P = vec3(cO * cw - sO * sw * ci, sO * cw + cO * sw * ci, sw * si);
+    vec3 Q = vec3(-cO * sw - sO * cw * ci, -sO * sw + cO * cw * ci, cw * si);
+    return xp * P + yp * Q;
+  }
+  void main() {
+    float tDet = aOrb2.z, tDoom = aOrb2.w, tRe = aOrb3.x;
+    float tracked = mod(aFlags.x, 2.0);
+    int kind = int(floor(aFlags.x / 2.0 + 0.01));
+    int layer = int(aFlags.y + 0.5);
+    bool kindOn = (uKindMask / (kind == 0 ? 1 : (kind == 1 ? 2 : 4))) % 2 == 1;
+    if (!kindOn || (uLayer >= 0 && layer != uLayer) || (tRe >= 0.0 && uTime >= tRe)) {
+      gl_Position = vec4(2.0, 2.0, 2.0, 1.0); gl_PointSize = 0.0; vAlpha = 0.0; return;
+    }
+    int s0 = int(aFlags.z + 0.5), cnt = int(aFlags.w + 0.5);
+    int k = s0 - 1;
+    if (cnt > 0) {
+      // last orbit segment that starts before now (binary search over this object's passes)
+      int lo = s0, hi = s0 + cnt;
+      for (int it = 0; it < 16; it++) {
+        if (lo >= hi) break;
+        int mid = (lo + hi) / 2;
+        if (segTex(2 * mid).x <= uTime) lo = mid + 1; else hi = mid;
+      }
+      k = lo - 1;
+    }
+    vec3 r;
+    float sinceShot = 1e12;
+    if (k >= s0) {
+      vec4 A = segTex(2 * k), Bv = segTex(2 * k + 1);
+      r = kep(A.y, A.z, A.w, Bv.x, Bv.y, Bv.z, uTime - A.x);
+      sinceShot = uTime - A.x;
+    } else {
+      r = kep(aOrb.x, aOrb.y, aOrb.z, aOrb.w, aOrb2.x, aOrb2.y, uTime);
+    }
+    // a pass in progress: glide from the old orbit to the orbit after the pass
+    if (k + 1 < s0 + cnt) {
+      vec4 A2 = segTex(2 * (k + 1)), B2 = segTex(2 * (k + 1) + 1);
+      if (uTime >= B2.w && A2.x > B2.w) {
+        float f = clamp((uTime - B2.w) / (A2.x - B2.w), 0.0, 1.0);
+        vec3 r2 = kep(A2.y, A2.z, A2.w, B2.x, B2.y, B2.z, uTime - A2.x);
+        r = mix(r, r2, f * f * (3.0 - 2.0 * f));
+        sinceShot = 0.0;
+      }
+    }
+    float rr = length(r);
+    float alt = rr - REc;
+    vec3 col = uCol[0]; float alpha = 0.8; float size = 1.0;
+    bool unknown = tracked < 0.5 && (tDet < 0.0 || uTime < tDet);
+    if (kind == 1) { col = unknown ? uCol[7] : uCol[6]; alpha = unknown ? 0.7 : 0.95; size = 1.9; }
+    else if (tracked < 0.5) { col = unknown ? uCol[1] : uCol[2]; alpha = unknown ? 0.65 : 0.95; }
+    bool doomed = tDoom >= 0.0 && uTime >= tDoom;
+    if (doomed) {
+      // committed to re-entry: sink towards the atmosphere and glow
+      float f = clamp((uTime - tDoom) / max(1.0, tRe - tDoom), 0.0, 1.0);
+      alt = alt * (1.0 - f * f) + 80.0 * f * f;
+      col = f > 0.75 ? uCol[5] : uCol[4]; alpha = 0.95; size = max(size, 1.2);
+    }
+    if (sinceShot < uFlash) { col = uCol[3]; alpha = 1.0; size = max(size, 2.2); }
+    float alt2 = alt + (uExag - 1.0) * clamp(alt, 0.0, 2000.0);
+    vec3 pe = r * ((REc + alt2) / rr);
+    vec4 mv = modelViewMatrix * vec4(vec3(pe.x, pe.z, -pe.y) * 0.001, 1.0);
+    gl_Position = projectionMatrix * mv;
+    #include <logdepthbuf_vertex>
+    gl_PointSize = clamp(uSize * size * uPixelRatio * (40.0 / -mv.z), 1.0, 10.0);
+    vColor = col; vAlpha = alpha;
+  }`;
+const pointFrag = /* glsl */ `
+  #include <common>
+  #include <logdepthbuf_pars_fragment>
+  varying vec3 vColor; varying float vAlpha;
+  void main() {
+    #include <logdepthbuf_fragment>
+    vec2 c = gl_PointCoord - 0.5;
+    float d = length(c);
+    if (d > 0.5 || vAlpha <= 0.0) discard;
+    gl_FragColor = vec4(vColor, smoothstep(0.5, 0.15, d) * vAlpha);
+  }`;
+
+// ---------------------------------------------------------------- station shader (CPU positions)
+const stVert = /* glsl */ `
   #include <common>
   #include <logdepthbuf_pars_vertex>
   attribute vec3 color; attribute float alpha; attribute float psize;
@@ -37,21 +152,21 @@ const vert = /* glsl */ `
     #include <logdepthbuf_vertex>
     gl_PointSize = psize * uPixelRatio * (alpha > 0.0 ? 1.0 : 0.0);
   }`;
-const frag = /* glsl */ `
+const stFrag = /* glsl */ `
   #include <common>
   #include <logdepthbuf_pars_fragment>
   varying vec3 vColor; varying float vAlpha;
   void main() {
     #include <logdepthbuf_fragment>
-    vec2 c = gl_PointCoord - 0.5;
-    float d = length(c);
-    if (d > 0.5 || vAlpha <= 0.0) discard;
-    gl_FragColor = vec4(vColor, smoothstep(0.5, 0.15, d) * vAlpha);
+    vec2 c = abs(gl_PointCoord - 0.5);
+    if (c.x + c.y > 0.5 || vAlpha <= 0.0) discard;      // diamond
+    float edge = smoothstep(0.5, 0.36, c.x + c.y);
+    gl_FragColor = vec4(mix(vec3(1.0), vColor, 0.55), edge * vAlpha);
   }`;
 
-function lowerBound(arr, x) {
-  let lo = 0, hi = arr.length;
-  while (lo < hi) { const m = (lo + hi) >> 1; if (arr[m] < x) lo = m + 1; else hi = m; }
+function lowerBound(n, key, x) {
+  let lo = 0, hi = n;
+  while (lo < hi) { const m = (lo + hi) >> 1; if (key(m) < x) lo = m + 1; else hi = m; }
   return lo;
 }
 
@@ -69,7 +184,8 @@ export class BeamView {
     this.data = null;
     this.onDetection = null;
     this.lastDet = -1;
-    this.followStation = -1;       // -1 = whole shell, otherwise index of the followed station
+    this.followStation = -1;       // -1 = whole LEO, otherwise index of the followed station
+    this.layer = -1;               // -1 = all layers
     this.resolution = new THREE.Vector2(1000, 800);
   }
 
@@ -78,95 +194,145 @@ export class BeamView {
     if (this.beamMat) this.beamMat.resolution.set(w, h);
   }
 
+  /** data = { meta, objects: Float32Array, segments: Float32Array, shots: Int32Array, detections: Float32Array } */
   load(data, exag) {
     this.data = data;
+    this.meta = data.meta;
     this.exag = exag;
-    const o = data.objects;
-    this.n = o.a.length;
-    this.period = data.summary.period_min * 60;
-    this.tEnd = data.summary.rotations * this.period;
-    // per-object orbit segments (base orbit at t=0, then one segment per shot)
-    const S = data.segments;
-    const order = S.t.map((_, k) => k).sort((x, y) => (S.obj[x] - S.obj[y]) || (S.t[x] - S.t[y]));
-    this.segStart = new Int32Array(this.n + 1);
-    const counts = new Int32Array(this.n);
-    order.forEach((k) => counts[S.obj[k]]++);
-    for (let j = 0; j < this.n; j++) this.segStart[j + 1] = this.segStart[j] + counts[j];
-    this.seg = order.map((k) => ({ t: S.t[k], a: S.a[k], e: S.e[k], i: S.i[k], raan: S.raan[k], argp: S.argp[k], M: S.M[k] }));
-    this.base = Array.from({ length: this.n }, (_, j) => ({ t: 0, a: o.a[j], e: o.e[j], i: o.i[j], raan: o.raan[j], argp: o.argp[j], M: o.M[j] }));
-    // last shot time per object (for the hit flash)
-    this.shotT = data.shots.t;
-    const sOrder = this.shotT.map((_, k) => k).sort((x, y) => this.shotT[x] - this.shotT[y]);
-    this.shots = sOrder.map((k) => ({ t: data.shots.t[k], dur: data.shots.dur[k], st: data.shots.station[k], obj: data.shots.obj[k],
-      p: [data.shots.x[k], data.shots.y[k], data.shots.z[k]], dv: data.shots.dv[k] }));
-    this.shotTimes = this.shots.map((s) => s.t);
-    const D = data.detections;
-    const dOrder = D.t.map((_, k) => k).sort((x, y) => D.t[x] - D.t[y]);
-    this.dets = dOrder.map((k) => ({ t: D.t[k], st: D.station[k], obj: D.obj[k], range: D.range[k], dTrue: D.d_true[k], dEst: D.d_est[k],
-      mTrue: D.m_true[k], mEst: D.m_est[k], matTrue: D.mat_true[k], matEst: D.mat_est[k] }));
-    this.detTimes = this.dets.map((d) => d.t);
-    this.lastShotOf = new Float64Array(this.n).fill(-1e12);
+    this.obj = data.objects;
+    this.seg = data.segments;
+    this.shotArr = data.shots;
+    this.det = data.detections;
+    this.n = this.obj.length / OBJ_STRIDE;
+    this.nSeg = this.seg.length / SEG_STRIDE;
+    this.nShot = this.shotArr.length / SHOT_STRIDE;
+    this.nDet = this.det.length / DET_STRIDE;
+    const s = this.meta.summary;
+    this.period = s.period_min * 60;
+    this.tEnd = s.rotations * this.period;
     this.lastDet = -1;
+    this.layer = -1;
+    this._cols = null;
+    // busiest station per layer (the one to follow)
+    const st = this.meta.stations;
+    this.busiest = {};
+    st.shots.forEach((v, k) => {
+      const L = st.layer[k];
+      if (this.busiest[L] === undefined || v > st.shots[this.busiest[L]]) this.busiest[L] = k;
+    });
+    this.busiest[-1] = st.shots.reduce((b, v, k) => (v > st.shots[b] ? k : b), 0);
     this.build();
     this.t = 0;
   }
 
-  build() {
-    // clear old content (and nested label DOM)
-    this.group.traverse((x) => { if (x.isCSS2DObject && x.element) x.element.remove(); });
+  busiestStation() { return this.busiest[this.layer] ?? this.busiest[-1] ?? 0; }
+
+  dispose() {
+    this.group.traverse((x) => {
+      if (x.isCSS2DObject && x.element) x.element.remove();
+      if (x.geometry) x.geometry.dispose();
+    });
+    this.segTex?.dispose();
     this.group.clear();
+  }
+
+  build() {
+    this.dispose();
     const ex = this.exag;
-    const opt = this.data.options;
+    const meta = this.meta;
     const sc = (alt) => (RE + alt) * exaggerate(RE + alt, ex) * KM;
-    // target shell
-    const shellLo = opt.shell_center_km - opt.shell_width_km / 2, shellHi = opt.shell_center_km + opt.shell_width_km / 2;
-    for (const [alt, op] of [[shellLo, 0.05], [shellHi, 0.035]]) {
-      this.group.add(new THREE.Mesh(new THREE.SphereGeometry(sc(alt), 72, 36),
-        new THREE.MeshBasicMaterial({ color: 0xa78bfa, transparent: true, opacity: op, depthWrite: false, side: THREE.DoubleSide })));
-    }
-    const sl = label(`Target shell ${shellLo.toFixed(0)} to ${shellHi.toFixed(0)} km`, "label3d");
-    sl.position.set(sc(shellHi) * 0.72, sc(shellHi) * 0.72, 0);
-    this.group.add(sl);
-    // stations
-    const st = this.data.stations;
-    this.stEl = st.a.map((_, k) => ({ a: st.a[k], e: st.e[k], i: st.i[k], raan: st.raan[k], argp: st.argp[k], M0: st.M0[k] }));
-    this.stModels = this.stEl.map(() => { const m = makeBeamStation(); this.group.add(m); return m; });
-    this.stPos = this.stEl.map(() => new THREE.Vector3());
-    // network links: ring in each plane + neighbour in the next plane
-    const planes = Math.max(...st.plane) + 1;
-    const per = this.stEl.length / planes;
-    this.links = [];
-    for (let k = 0; k < this.stEl.length; k++) {
-      const p = st.plane[k], j = k % per;
-      this.links.push([k, p * per + ((j + 1) % per)]);
-      this.links.push([k, ((p + 1) % planes) * per + j]);
-    }
-    const lg = new THREE.BufferGeometry();
-    lg.setAttribute("position", new THREE.BufferAttribute(new Float32Array(this.links.length * 6), 3));
-    this.linkMat = new THREE.LineBasicMaterial({ color: 0x7dd3fc, transparent: true, opacity: 0.08, depthWrite: false });
-    this.linkLines = new THREE.LineSegments(lg, this.linkMat);
-    this.group.add(this.linkLines);
-    // fragments
+    // ---- layer band of the selected layer + one label per layer
+    this.bandGroup = new THREE.Group();
+    this.group.add(this.bandGroup);
+    this.layerLabels = meta.layers.map((L, k) => {
+      const lb = label(`${L.alt_km.toFixed(0)} km: ${L.stations} stations`, "label3d small");
+      const r = sc(L.alt_km);
+      lb.position.set(r * 0.62, r * 0.62, r * 0.48);
+      lb.element.style.color = LAYER_COLS[k % LAYER_COLS.length];
+      this.group.add(lb);
+      return lb;
+    });
+    // ---- fragments (GPU): attributes read straight from the objects buffer
+    const ib = new THREE.InterleavedBuffer(this.obj, OBJ_STRIDE);
     const g = new THREE.BufferGeometry();
-    this.pos = new Float32Array(this.n * 3);
-    this.col = new Float32Array(this.n * 3);
-    this.alpha = new Float32Array(this.n);
-    this.size = new Float32Array(this.n);
-    g.setAttribute("position", new THREE.BufferAttribute(this.pos, 3));
-    g.setAttribute("color", new THREE.BufferAttribute(this.col, 3));
-    g.setAttribute("alpha", new THREE.BufferAttribute(this.alpha, 1));
-    g.setAttribute("psize", new THREE.BufferAttribute(this.size, 1));
+    g.setAttribute("position", new THREE.InterleavedBufferAttribute(ib, 3, 0));
+    g.setAttribute("aOrb", new THREE.InterleavedBufferAttribute(ib, 4, 0));
+    g.setAttribute("aOrb2", new THREE.InterleavedBufferAttribute(ib, 4, 4));
+    g.setAttribute("aOrb3", new THREE.InterleavedBufferAttribute(ib, 4, 8));
+    g.setAttribute("aFlags", new THREE.InterleavedBufferAttribute(ib, 4, 12));
     g.boundingSphere = new THREE.Sphere(new THREE.Vector3(), 80);
+    const texels = Math.max(1, this.nSeg * 2);
+    const H = Math.max(1, Math.ceil(texels / SEG_TEX_W));
+    const texData = new Float32Array(SEG_TEX_W * H * 4);
+    texData.set(this.seg);
+    this.segTex = new THREE.DataTexture(texData, SEG_TEX_W, H, THREE.RGBAFormat, THREE.FloatType);
+    this.segTex.minFilter = this.segTex.magFilter = THREE.NearestFilter;
+    this.segTex.generateMipmaps = false;
+    this.segTex.needsUpdate = true;
+    const C = BEAM_COL;
+    this.fragUniforms = {
+      uSeg: { value: this.segTex }, uSegW: { value: SEG_TEX_W }, uLayer: { value: -1 }, uKindMask: { value: this.kindMask ?? 7 },
+      uTime: { value: 0 }, uExag: { value: ex }, uPixelRatio: { value: Math.min(devicePixelRatio, 2) },
+      uFlash: { value: 600 }, uSize: { value: 1.05 },
+      uCol: { value: [C.tracked, C.unknown, C.found, C.hit, C.falling, C.burning, C.dead, C.deadUnknown].map((h) => new THREE.Color(h)) },
+    };
     this.points = new THREE.Points(g, new THREE.ShaderMaterial({
-      vertexShader: vert, fragmentShader: frag, transparent: true, depthWrite: false,
-      uniforms: { uPixelRatio: { value: Math.min(devicePixelRatio, 2) } },
+      vertexShader: fragVert, fragmentShader: pointFrag, uniforms: this.fragUniforms, transparent: true, depthWrite: false,
     }));
     this.points.frustumCulled = false;
     this.group.add(this.points);
-    // beams and LiDAR lines (pooled)
-    const MAXB = 420;
-    // thick, glowing beam segments (screen-space line width)
-    this.beamMat = new LineMaterial({ vertexColors: true, linewidth: 3.2, transparent: true, opacity: 1,
+    // ---- stations: diamonds for all, a full 3-D model for the followed one
+    const st = meta.stations;
+    this.nSt = st.a.length;
+    this.stEl = st.a.map((_, k) => ({ a: st.a[k], e: 0, i: st.i[k], raan: st.raan[k], argp: 0, M0: st.M0[k] }));
+    this.stPos = this.stEl.map(() => new THREE.Vector3());
+    this.stLastShot = new Float64Array(this.nSt).fill(-1e12);
+    const sg = new THREE.BufferGeometry();
+    this.stP = new Float32Array(this.nSt * 3);
+    this.stC = new Float32Array(this.nSt * 3);
+    this.stA = new Float32Array(this.nSt);
+    this.stS = new Float32Array(this.nSt);
+    sg.setAttribute("position", new THREE.BufferAttribute(this.stP, 3));
+    sg.setAttribute("color", new THREE.BufferAttribute(this.stC, 3));
+    sg.setAttribute("alpha", new THREE.BufferAttribute(this.stA, 1));
+    sg.setAttribute("psize", new THREE.BufferAttribute(this.stS, 1));
+    for (let k = 0; k < this.nSt; k++) {
+      const c = new THREE.Color(LAYER_COLS[st.layer[k] % LAYER_COLS.length]);
+      this.stC.set([c.r, c.g, c.b], k * 3);
+    }
+    sg.boundingSphere = new THREE.Sphere(new THREE.Vector3(), 80);
+    this.stPoints = new THREE.Points(sg, new THREE.ShaderMaterial({
+      vertexShader: stVert, fragmentShader: stFrag, transparent: true, depthWrite: false,
+      uniforms: { uPixelRatio: { value: Math.min(devicePixelRatio, 2) } },
+    }));
+    this.stPoints.frustumCulled = false;
+    this.group.add(this.stPoints);
+    this.model = makeBeamStation();
+    this.model.visible = false;
+    this.group.add(this.model);
+    // ---- network links: ring inside each plane + same slot in the next plane (per layer)
+    this.links = [];
+    const byLayer = {};
+    st.layer.forEach((L, k) => (byLayer[L] = byLayer[L] || []).push(k));
+    for (const ks of Object.values(byLayer)) {
+      const planes = Math.max(...ks.map((k) => st.plane[k])) + 1;
+      const per = ks.length / planes;
+      const k0 = ks[0];
+      for (const k of ks) {
+        const p = st.plane[k], j = (k - k0) % per;
+        this.links.push([k, k0 + p * per + ((j + 1) % per)]);
+        this.links.push([k, k0 + ((p + 1) % planes) * per + j]);
+      }
+    }
+    const lg = new THREE.BufferGeometry();
+    lg.setAttribute("position", new THREE.BufferAttribute(new Float32Array(this.links.length * 6), 3));
+    this.linkMat = new THREE.LineBasicMaterial({ color: 0x7dd3fc, transparent: true, opacity: 0.06, depthWrite: false });
+    this.linkLines = new THREE.LineSegments(lg, this.linkMat);
+    this.linkLines.frustumCulled = false;
+    this.group.add(this.linkLines);
+    // ---- beams and LiDAR lines (pooled)
+    const MAXB = 900;
+    this.beamMat = new LineMaterial({ vertexColors: true, linewidth: 2.6, transparent: true, opacity: 1,
       blending: THREE.AdditiveBlending, depthWrite: false });
     this.beamMat.resolution.copy(this.resolution);
     this.beamPos = new Float32Array(MAXB * 6);
@@ -175,48 +341,96 @@ export class BeamView {
     this.beamLines.frustumCulled = false;
     this.group.add(this.beamLines);
     this.MAXB = MAXB;
+    const MAXL = 160;
     const lgd = new THREE.BufferGeometry();
-    lgd.setAttribute("position", new THREE.BufferAttribute(new Float32Array(120 * 6), 3));
+    lgd.setAttribute("position", new THREE.BufferAttribute(new Float32Array(MAXL * 6), 3));
     this.lidarLines = new THREE.LineSegments(lgd, new THREE.LineDashedMaterial({ color: 0x34d399, dashSize: 0.05, gapSize: 0.04, transparent: true, opacity: 0.9 }));
     this.lidarLines.frustumCulled = false;
     this.group.add(this.lidarLines);
-    // hit sparks
-    const sg = new THREE.BufferGeometry();
-    sg.setAttribute("position", new THREE.BufferAttribute(new Float32Array(MAXB * 3), 3));
-    this.sparks = new THREE.Points(sg, new THREE.PointsMaterial({ color: 0xfde68a, size: 11, sizeAttenuation: false, transparent: true,
+    this.MAXL = MAXL;
+    const spg = new THREE.BufferGeometry();
+    spg.setAttribute("position", new THREE.BufferAttribute(new Float32Array(MAXB * 3), 3));
+    this.sparks = new THREE.Points(spg, new THREE.PointsMaterial({ color: 0xfde68a, size: 4, sizeAttenuation: false, transparent: true,
       opacity: 0.9, blending: THREE.AdditiveBlending, depthWrite: false }));
     this.sparks.frustumCulled = false;
     this.group.add(this.sparks);
+    this.setLayer(this.layer);
   }
 
-  rebuild(exag) { if (this.data) { this.exag = exag; this.build(); } }
+  rebuild(exag) {
+    if (!this.data) return;
+    this.exag = exag;
+    this.build();
+    this.setActive(this.active);
+  }
 
   setActive(on) {
     this.active = on;
     this.group.visible = on;
-    this.group.traverse((o) => { if (o.isCSS2DObject) o.visible = on; });
+    this.group.traverse((o) => { if (o.isCSS2DObject) o.visible = on && (o.userData.layer === undefined || this._labelOn(o)); });
+    if (on) this.setLayer(this.layer);
   }
 
-  /** ECI position of fragment j at time t following its piecewise orbit. */
+  _labelOn() { return true; }
+
+  /** Show one layer (k) or all of them (-1). */
+  setLayer(k) {
+    this.layer = k;
+    if (!this.fragUniforms) return;
+    this.fragUniforms.uLayer.value = k;
+    // band of the selected layer: lowest and highest mean altitude of its fragments
+    this.bandGroup.children.forEach((m) => { m.geometry.dispose(); m.material.dispose(); });
+    this.bandGroup.clear();
+    const sc = (alt) => (RE + alt) * exaggerate(RE + alt, this.exag) * KM;
+    if (k >= 0) {
+      const L = this.meta.layers[k];
+      const col = new THREE.Color(LAYER_COLS[k % LAYER_COLS.length]);
+      for (const [alt, op] of [[L.alt_min_km ?? L.alt_km - 100, 0.05], [L.alt_max_km ?? L.alt_km + 100, 0.03]]) {
+        this.bandGroup.add(new THREE.Mesh(new THREE.SphereGeometry(sc(alt), 72, 36),
+          new THREE.MeshBasicMaterial({ color: col, transparent: true, opacity: op, depthWrite: false, side: THREE.DoubleSide })));
+      }
+    }
+    this.layerLabels?.forEach((lb, j) => { lb.visible = this.active && (k < 0 || j === k); });
+  }
+
+  // ---------------------------------------------------------------- CPU helpers
+  segT(s) { return this.seg[s * SEG_STRIDE]; }
+  shotT(k) { return this.seg[this.shotArr[SHOT_STRIDE * k] * SEG_STRIDE]; }
+
+  _segEl(s) {
+    const q = s * SEG_STRIDE, S = this.seg;
+    return { a: S[q + 1], e: S[q + 2], i: S[q + 3], raan: S[q + 4], argp: S[q + 5], M0: S[q + 6] };
+  }
+
+  /** ECI position of object j at time t following its piecewise orbit (same glide as the shader). */
   fragPos(j, t, out) {
-    let el = this.base[j];
-    const s0 = this.segStart[j], s1 = this.segStart[j + 1];
-    for (let k = s1 - 1; k >= s0; k--) if (this.seg[k].t <= t) { el = this.seg[k]; break; }
-    const dt = t - el.t;
-    const r = rates(el.a, el.e, el.i, true);
-    const E = solveKepler(el.M + r.Md * dt, el.e);
-    const cE = Math.cos(E), sE = Math.sin(E);
-    const xp = el.a * (cE - el.e), yp = el.a * Math.sqrt(1 - el.e * el.e) * sE;
-    const O = el.raan + r.Od * dt, w = el.argp + r.wd * dt;
-    const cO = Math.cos(O), sO = Math.sin(O), cw = Math.cos(w), sw = Math.sin(w), ci = Math.cos(el.i), si = Math.sin(el.i);
-    out[0] = xp * (cO * cw - sO * sw * ci) + yp * (-cO * sw - sO * cw * ci);
-    out[1] = xp * (sO * cw + cO * sw * ci) + yp * (-sO * sw + cO * cw * ci);
-    out[2] = xp * (sw * si) + yp * (cw * si);
+    const o = this.obj, b = j * OBJ_STRIDE;
+    const s0 = o[b + 14] | 0, cnt = o[b + 15] | 0;
+    const k = lowerBound(cnt, (m) => this.segT(s0 + m), t + 1e-6) - 1;    // last segment with t_seg <= t
+    if (k >= 0) positionAt(this._segEl(s0 + k), t - this.segT(s0 + k), true, out);
+    else positionAt({ a: o[b], e: o[b + 1], i: o[b + 2], raan: o[b + 3], argp: o[b + 4], M0: o[b + 5] }, t, true, out);
+    if (k + 1 < cnt) {
+      const nx = s0 + k + 1, tEnd = this.segT(nx), tFirst = this.seg[nx * SEG_STRIDE + 7];
+      if (t >= tFirst && tEnd > tFirst) {
+        const f0 = Math.min(1, Math.max(0, (t - tFirst) / (tEnd - tFirst))), f = f0 * f0 * (3 - 2 * f0);
+        const p2 = positionAt(this._segEl(nx), t - tEnd, true, [0, 0, 0]);
+        for (let c = 0; c < 3; c++) out[c] += (p2[c] - out[c]) * f;
+      }
+    }
     return out;
   }
 
+  detAt(k) {
+    const D = this.det, q = k * DET_STRIDE;
+    return { t: D[q], st: D[q + 1] | 0, obj: D[q + 2] | 0, range: D[q + 3], dTrue: D[q + 4], dEst: D[q + 5],
+      mTrue: D[q + 6], mEst: D[q + 7], matTrue: D[q + 8] | 0, matEst: D[q + 9] | 0 };
+  }
+
   progress() { return this.t / this.tEnd; }
-  seek(u) { this.t = Math.max(0, Math.min(1, u)) * this.tEnd; this.lastDet = lowerBound(this.detTimes, this.t) - 1; }
+  seek(u) {
+    this.t = Math.max(0, Math.min(1, u)) * this.tEnd;
+    this.lastDet = lowerBound(this.nDet, (m) => this.det[m * DET_STRIDE], this.t) - 1;
+  }
 
   update(dtReal, camera, H) {
     if (!this.data) return null;
@@ -225,74 +439,39 @@ export class BeamView {
       if (this.t >= this.tEnd) this.playing = false;
     }
     const t = this.t, ex = this.exag;
-    const o = this.data.objects;
     const vis = Math.max(30, 0.35 * this.speed);          // how long (sim s) an event stays visible
-    // stations
+    const st = this.meta.stations;
+    const L = this.layer;
+    this.fragUniforms.uTime.value = t;
+    this.fragUniforms.uExag.value = ex;
+    this.fragUniforms.uFlash.value = vis * 0.5;
+    // ---- beam passes around now (most recent first): drawn from the station to the object, live
     const tmp = [0, 0, 0];
-    this.stEl.forEach((el, k) => {
-      positionAt(el, t, true, tmp);
-      toScene(tmp, ex, this.stPos[k]);
-      const m = this.stModels[k];
-      m.position.copy(this.stPos[k]);
-      m.lookAt(0, 0, 0);
-      screenScale(m, camera, k === this.followStation ? 70 : 20, H);
-    });
-    // network links
-    const lp = this.linkLines.geometry.attributes.position.array;
-    this.links.forEach(([a, b], k) => {
-      const A = this.stPos[a], B = this.stPos[b];
-      lp.set([A.x, A.y, A.z, B.x, B.y, B.z], k * 6);
-    });
-    this.linkLines.geometry.attributes.position.needsUpdate = true;
-    // fragments
-    const p = [0, 0, 0], v3 = new THREE.Vector3();
-    let remaining = 0, unknown = 0, falling = 0;
-    for (let j = 0; j < this.n; j++) {
-      const tDoom = o.t_doom[j], tRe = o.t_reentry[j];
-      if (tRe >= 0 && t >= tRe) { this.alpha[j] = 0; continue; }
-      this.fragPos(j, t, p);
-      let c = COL.tracked, a = 0.85, sz = 2.6;
-      if (!o.tracked[j]) {
-        if (o.t_detect[j] < 0 || t < o.t_detect[j]) { c = COL.unknown; a = 0.6; unknown++; }
-        else { c = COL.found; a = 0.95; }
-      }
-      if (tDoom >= 0 && t >= tDoom) {
-        // committed to re-entry: sink towards the atmosphere and glow
-        const f = Math.min(1, (t - tDoom) / Math.max(1, tRe - tDoom));
-        const r = Math.hypot(p[0], p[1], p[2]);
-        const alt = r - RE;
-        const alt2 = alt * (1 - f * f) + 80 * f * f;
-        const k = (RE + alt2) / r;
-        p[0] *= k; p[1] *= k; p[2] *= k;
-        c = f > 0.75 ? COL.burning : COL.falling;
-        a = 0.95; sz = 3;
-        falling++;
-      } else remaining++;
-      toScene(p, ex, v3);
-      this.pos[j * 3] = v3.x; this.pos[j * 3 + 1] = v3.y; this.pos[j * 3 + 2] = v3.z;
-      this.col[j * 3] = c.r; this.col[j * 3 + 1] = c.g; this.col[j * 3 + 2] = c.b;
-      this.alpha[j] = a; this.size[j] = sz;
-    }
-    // beams active around now
-    const lo = lowerBound(this.shotTimes, t - vis), hi = lowerBound(this.shotTimes, t + 1);
+    const fadeS = vis * 0.5;
+    const lo = lowerBound(this.nShot, (m) => this.shotT(m), t - fadeS), hi = lowerBound(this.nShot, (m) => this.shotT(m), t + BEAM_LEAD_S);
     const bp = this.beamPos, bc = this.beamCol;
     const sp = this.sparks.geometry.attributes.position.array;
-    let nb = 0;
+    let nb = 0, firing = 0;
     const from = new THREE.Vector3(), to = new THREE.Vector3();
-    for (let k = hi - 1; k >= lo && nb < this.MAXB; k--) {
-      const s = this.shots[k];
-      positionAt(this.stEl[s.st], s.t, true, tmp);
+    const kinds = this.kindMask ?? 7;
+    for (let k = hi - 1; k >= lo; k--) {
+      const s = this.shotArr[SHOT_STRIDE * k], stn = this.shotArr[SHOT_STRIDE * k + 1], obj = this.shotArr[SHOT_STRIDE * k + 2];
+      if (L >= 0 && st.layer[stn] !== L) continue;
+      const ts = this.seg[s * SEG_STRIDE], tFirst = Math.max(this.seg[s * SEG_STRIDE + 7], ts - BEAM_LEAD_S);
+      if (t < tFirst) continue;
+      const kind = Math.floor(this.obj[obj * OBJ_STRIDE + 12] / 2 + 0.01);
+      if (!((kinds >> kind) & 1)) continue;
+      this.stLastShot[stn] = Math.max(this.stLastShot[stn], Math.min(t, ts));
+      if (t <= ts) firing++;
+      if (nb >= this.MAXB) continue;
+      positionAt(this.stEl[stn], t, true, tmp);
       toScene(tmp, ex, from);
-      toScene(s.p, ex, to);
-      const fade = 1 - (t - s.t) / vis;
+      this.fragPos(obj, t, tmp);
+      toScene(tmp, ex, to);
+      const fade = t <= ts ? 1 : 1 - (t - ts) / fadeS;
       bp.set([from.x, from.y, from.z, to.x, to.y, to.z], nb * 6);
       bc.set([0.5 * fade, 0.3 * fade, 1.0 * fade, 0.85 * fade, 0.55 * fade, 1.0 * fade], nb * 6);
       sp.set([to.x, to.y, to.z], nb * 3);
-      // flash the fragment that is being pushed
-      if (t - s.t < vis * 0.5 && this.alpha[s.obj] > 0 && (o.t_doom[s.obj] < 0 || t < o.t_doom[s.obj])) {
-        this.col[s.obj * 3] = COL.hit.r; this.col[s.obj * 3 + 1] = COL.hit.g; this.col[s.obj * 3 + 2] = COL.hit.b;
-        this.size[s.obj] = 5;
-      }
       nb++;
     }
     if (nb > 0) {
@@ -303,40 +482,89 @@ export class BeamView {
     } else this.beamLines.visible = false;
     this.sparks.geometry.setDrawRange(0, nb);
     this.sparks.geometry.attributes.position.needsUpdate = true;
-    // LiDAR scans around now
-    const dlo = lowerBound(this.detTimes, t - vis * 2), dhi = lowerBound(this.detTimes, t + 1);
+    // ---- stations
+    const follow = this.followStation;
+    for (let k = 0; k < this.nSt; k++) {
+      positionAt(this.stEl[k], t, true, tmp);
+      toScene(tmp, ex, this.stPos[k]);
+      const p = this.stPos[k];
+      this.stP[k * 3] = p.x; this.stP[k * 3 + 1] = p.y; this.stP[k * 3 + 2] = p.z;
+      const on = L < 0 || st.layer[k] === L;
+      const hot = t - this.stLastShot[k] < vis * 0.5;
+      this.stA[k] = on && k !== follow ? (hot ? 1 : 0.8) : 0;
+      this.stS[k] = hot ? 9 : 6;
+    }
+    const sa = this.stPoints.geometry.attributes;
+    sa.position.needsUpdate = sa.alpha.needsUpdate = sa.psize.needsUpdate = true;
+    if (follow >= 0) {
+      this.model.visible = true;
+      this.model.position.copy(this.stPos[follow]);
+      this.model.lookAt(0, 0, 0);
+      screenScale(this.model, camera, 70, H);
+    } else this.model.visible = false;
+    // ---- network links
+    const lp = this.linkLines.geometry.attributes.position.array;
+    let nlk = 0;
+    for (const [a, b] of this.links) {
+      if (L >= 0 && st.layer[a] !== L) continue;
+      const A = this.stPos[a], B = this.stPos[b];
+      lp.set([A.x, A.y, A.z, B.x, B.y, B.z], nlk * 6);
+      nlk++;
+    }
+    this.linkLines.geometry.setDrawRange(0, nlk * 2);
+    this.linkLines.geometry.attributes.position.needsUpdate = true;
+    // ---- LiDAR scans around now
+    const dkey = (m) => this.det[m * DET_STRIDE];
+    const dlo = lowerBound(this.nDet, dkey, t - vis * 2), dhi = lowerBound(this.nDet, dkey, t + 1e-6);
     const lpos = this.lidarLines.geometry.attributes.position.array;
     let nl = 0;
-    for (let k = dhi - 1; k >= dlo && nl < 120; k--) {
-      const d = this.dets[k];
-      positionAt(this.stEl[d.st], d.t, true, tmp);
+    const p3 = [0, 0, 0];
+    for (let k = dhi - 1; k >= dlo && nl < this.MAXL; k--) {
+      const q = k * DET_STRIDE;
+      const stn = this.det[q + 1] | 0;
+      if (L >= 0 && st.layer[stn] !== L) continue;
+      positionAt(this.stEl[stn], this.det[q], true, tmp);
       toScene(tmp, ex, from);
-      this.fragPos(d.obj, d.t, p);
-      toScene(p, ex, to);
+      this.fragPos(this.det[q + 2] | 0, this.det[q], p3);
+      toScene(p3, ex, to);
       lpos.set([from.x, from.y, from.z, to.x, to.y, to.z], nl * 6);
       nl++;
     }
     this.lidarLines.geometry.setDrawRange(0, nl * 2);
     this.lidarLines.geometry.attributes.position.needsUpdate = true;
     this.lidarLines.computeLineDistances();
-    this.linkMat.opacity = nl > 0 ? 0.3 : 0.08;           // network lights up while sharing new targets
+    this.linkMat.opacity = nl > 0 ? 0.22 : 0.06;           // network lights up while sharing new targets
     if (dhi - 1 > this.lastDet && dhi > 0) {
       this.lastDet = dhi - 1;
-      this.onDetection?.(this.dets[dhi - 1]);
+      this.onDetection?.(this.detAt(dhi - 1));
     }
-    const g = this.points.geometry.attributes;
-    g.position.needsUpdate = g.color.needsUpdate = g.alpha.needsUpdate = g.psize.needsUpdate = true;
-    // interpolate the removal timeline (scaled to the whole shell)
-    const tl = this.data.timeline;
+    // ---- counts: exact, from the PyTorch timeline (debris and dead satellites; all layers or one)
+    const tl = this.meta.timeline;
     const rot = t / this.period;
     const i0 = Math.min(tl.length - 1, Math.floor(rot)), i1 = Math.min(tl.length - 1, i0 + 1), f = rot - Math.floor(rot);
-    const lerp = (key) => tl[i0][key] + (tl[i1][key] - tl[i0][key]) * f;
-    const total = this.data.summary.fragments_in_shell;
+    const lerp = (arr) => arr[i0] + (arr[i1] - arr[i0]) * f;
+    if (!this._cols) {
+      const col = (key) => tl.map((x) => x[key]);
+      this._cols = { debris: col("remaining_debris"), dead: col("remaining_dead"), deadDown: col("doomed_dead"),
+        reentered: col("reentered"), unknown: col("unknown") };
+    }
+    const s = this.meta.summary;
+    const layerShares = this.meta.layers.map((Ly) => (Ly.debris ? 1 - lerp(Ly.remaining_debris_by_rotation) / Ly.debris : 1));
+    const Ly = L >= 0 ? this.meta.layers[L] : null;
     return {
-      t, rotation: rot, progress: t / this.tEnd, beams: nb, scans: nl,
-      removedShare: lerp("doomed") / total, remainingShell: lerp("remaining"), reentered: lerp("reentered"),
-      unknownShell: lerp("unknown"), shownRemaining: remaining, shownFalling: falling, shownUnknown: unknown,
+      t, rotation: rot, progress: t / this.tEnd, beams: firing, scans: nl,
+      removedShare: Ly ? layerShares[L] : 1 - lerp(this._cols.debris) / s.debris_total,
+      remaining: Ly ? lerp(Ly.remaining_debris_by_rotation) : lerp(this._cols.debris),
+      debris: Ly ? Ly.debris : s.debris_total,
+      deadLeft: lerp(this._cols.dead), deadDown: lerp(this._cols.deadDown), deadTotal: s.dead_total,
+      reentered: lerp(this._cols.reentered), unknown: lerp(this._cols.unknown), layerShares,
     };
+  }
+
+  /** Which target groups to draw: bit 0 debris, bit 1 dead satellites, bit 2 added untracked debris. */
+  setKindMask(mask) {
+    this.kindMask = mask;
+    if (this.fragUniforms) this.fragUniforms.uKindMask.value = mask;
   }
 }
 

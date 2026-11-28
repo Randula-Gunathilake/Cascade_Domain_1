@@ -138,18 +138,23 @@
         <button id="bv-play" class="small" title="Play or pause">Pause</button>
         <button id="bv-restart" class="small ghost" title="Back to the first orbit">Restart</button>
         <select id="bv-speed" title="Playback speed"><option value="300">300x</option><option value="1200">1200x</option><option value="2400" selected>2400x</option><option value="6000">6000x</option></select>
-        <select id="bv-view" title="Camera"><option value="-1">Whole shell</option><option value="0">Follow one station</option></select>
+        <select id="bv-layer" title="Station layer to show"><option value="-1">All layers</option></select>
+        <select id="bv-kinds" title="Which targets to show"><option value="7">All targets</option><option value="5">Debris only</option><option value="2">Dead satellites only</option><option value="4">Added untracked only</option></select>
+        <select id="bv-height" title="Altitude scale"><option value="1" selected>True altitude</option><option value="3">Altitude x3</option></select>
+        <select id="bv-view" title="Camera"><option value="whole">Whole LEO</option><option value="follow">Follow busiest station</option></select>
         <input id="bv-scrub" type="range" min="0" max="1" step="0.001" value="0" title="Scrub through the simulation" />
         <button id="bv-exit" class="small">Exit</button>
       </div>
       <div id="beam-legend" class="overlay hidden">
         <div id="beam-status" class="beam-hud"></div>
-        <div class="item"><span class="sw" style="background:#9fb4cc"></span>tracked fragment</div>
+        <div class="item"><span class="sw" style="background:#9fb4cc"></span>tracked debris</div>
+        <div class="item"><span class="sw" style="background:#f59e0b"></span>dead satellite</div>
         <div class="item"><span class="sw" style="background:#c026d3"></span>untracked, not yet found</div>
         <div class="item"><span class="sw" style="background:#f0abfc"></span>untracked, found by LiDAR</div>
         <div class="item"><span class="sw" style="background:#fde68a"></span>being pushed by a beam</div>
         <div class="item"><span class="sw" style="background:#fb923c"></span>falling, will burn up</div>
-        <div class="item"><span class="sw" style="background:#a78bfa"></span>beam shot</div>
+        <div class="item"><span class="sw" style="background:#a78bfa"></span>beam pass</div>
+        <div class="item"><span class="sw sq" style="background:#e0f2fe"></span>beam station</div>
         <div class="item"><span class="sw" style="background:#34d399"></span>LiDAR scan</div>
         <div class="item"><span class="sw" style="background:#7dd3fc"></span>network link</div>
         <div class="legend-hint" id="beam-counts"></div>
@@ -199,7 +204,7 @@
         <li><b>The right panel holds the outputs:</b> Overview (headline numbers), Object, Risk (who is vulnerable and why), Future
           (25-year cascade with and without the solution), Encounter lab (small, medium and large debris response),
           Removal (which dead objects to remove first), Launch (plan and watch a launch through the debris) and
-          Beam network (72 plasma-beam stations clearing a whole shell).</li>
+          Beam network (plasma-beam stations in layers across LEO clearing every debris object and dead satellite).</li>
         <li><b>Launch</b> scans launch times against the catalogue, flies the rocket to LEO, MEO, GEO or the graveyard belt,
           and shows a live side view of every band it crosses with survival percentages.</li>
         <li><b>Baseline</b> switches every solution lever off so you can see business as usual.</li>

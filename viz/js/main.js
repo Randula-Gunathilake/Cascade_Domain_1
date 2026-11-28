@@ -193,7 +193,7 @@ function wireViewControls() {
   $("#color-mode").onchange = (e) => { cloud.uniforms.uColorMode.value = +e.target.value; buildLegend(); };
   $("#filter-tracked").onchange = (e) => { cloud.uniforms.uTrackedMode.value = +e.target.value; };
   $("#density").oninput = (e) => { cloud.setFraction(+e.target.value); $("#density-v").textContent = Math.round(e.target.value * 100) + "%"; };
-  $("#exag").oninput = (e) => { app.exag = +e.target.value; cloud.uniforms.uExag.value = app.exag; $("#exag-v").textContent = app.exag + "x"; buildShells(); rebuildSelection3D(); launchView.rebuild(app.exag); beamView.rebuild(app.exag); };
+  $("#exag").oninput = (e) => { app.exag = +e.target.value; cloud.uniforms.uExag.value = app.exag; $("#exag-v").textContent = app.exag + "x"; buildShells(); rebuildSelection3D(); launchView.rebuild(app.exag); };
   $("#psize").oninput = (e) => { cloud.uniforms.uPointSize.value = +e.target.value; };
   $("#umag").oninput = (e) => { app.umag = +e.target.value; $("#umag-v").textContent = app.umag + "x"; rebuildSelection3D(); };
   $$("#layerbar .layer").forEach((b) => (b.onclick = () => { app.layers[b.dataset.layer] = !app.layers[b.dataset.layer]; applyLayers(); }));
@@ -236,11 +236,24 @@ function wireViewControls() {
   $("#bv-speed").onchange = (e) => { beamView.speed = +e.target.value; };
   $("#bv-scrub").oninput = (e) => beamView.seek(+e.target.value);
   $("#bv-view").onchange = (e) => {
-    beamView.followStation = +e.target.value;
+    beamView.followStation = e.target.value === "follow" ? beamView.busiestStation() : -1;
     if (beamView.followStation >= 0) {
       if (beamView.speed > 600) { beamView.speed = 300; $("#bv-speed").value = "300"; }
       flyTo(beamView.stPos[beamView.followStation].clone(), 1.1);
-    } else flyCamera(new THREE.Vector3(14, 12, 22), new THREE.Vector3());
+    } else flyCamera(beamHome(), new THREE.Vector3());
+  };
+  $("#bv-layer").onchange = (e) => {
+    beamView.setLayer(+e.target.value);
+    if (beamView.followStation >= 0) {
+      beamView.followStation = beamView.busiestStation();
+      flyTo(beamView.stPos[beamView.followStation].clone(), 1.1);
+    }
+  };
+  $("#bv-kinds").onchange = (e) => beamView.setKindMask(+e.target.value);
+  $("#bv-height").onchange = (e) => {
+    app.beamExag = +e.target.value;
+    beamView.rebuild(app.beamExag);
+    if (beamView.followStation < 0) flyCamera(beamHome(), new THREE.Vector3());
   };
   $("#bv-exit").onclick = () => exitBeam();
   $$("#tabs button").forEach((b) => (b.onclick = () => app.showTab(b.dataset.tab)));
@@ -275,19 +288,25 @@ app.showTab = (name) => {
 
 // ------------------------------------------------------------------ plasma-beam network
 const BEAM_DEFAULTS = {
-  shell_center_km: 800, shell_width_km: 100, planes: 8, per_plane: 9, inclination_deg: 82, phasing: 1,
+  include_dead: 1, untracked_multiple: 1, untracked_mass_median_kg: 2, untracked_mass_sigma: 1.3, untracked_seed: 11,
+  layers: 9, stations_total: 540, allocation: "debris", inclination_deg: 82, phasing: 1,
   beam_power_kw: 250, coupling_uN_per_W: 60, beam_range_km: 200, divergence_urad: 0.3, slew_s: 4, min_dwell_s: 2, retro_min: 0.3,
-  lidar_range_km: 250, lidar_size_sigma: 0.08, classify_accuracy: 0.85, target_perigee_km: 200, rotations: 100, step_s: 60, sample: 4000, seed: 7,
+  fire_rounds: 3, lidar_range_km: 250, lidar_size_sigma: 0.08, classify_accuracy: 0.85, target_perigee_km: 200, rotations: 100,
+  step_s: 60, seed: 7,
 };
-app.beamState = { opts: { ...BEAM_DEFAULTS }, defaults: { ...BEAM_DEFAULTS }, result: null, loading: false, error: "" };
+app.beamState = { opts: { ...BEAM_DEFAULTS }, defaults: { ...BEAM_DEFAULTS }, result: null, loading: false, error: "", progress: null };
+app.beamExag = 1;                                    // the beam view shows true CSV altitudes by default
+const beamHome = () => (app.beamExag >= 2 ? new THREE.Vector3(15, 13, 24) : new THREE.Vector3(13, 11, 20.5));
 
 app.runBeam = async () => {
   const B = app.beamState;
-  B.loading = true; B.error = "";
+  B.loading = true; B.error = ""; B.progress = null;
   renderBeam(app);
   try {
     const isDefault = Object.keys(B.defaults).every((k) => B.opts[k] === B.defaults[k]);
-    B.result = isDefault ? await api.beamPrecomputed().catch(() => api.beam({ ...B.opts })) : await api.beam({ ...B.opts });
+    const onProgress = (p, status, secs) => { B.progress = { p, status, secs }; app.updateBeamProgress?.(); };
+    B.result = isDefault ? await api.beamPrecomputed().catch(() => api.beam({ ...B.opts }, onProgress))
+                         : await api.beam({ ...B.opts }, onProgress);
     B.loading = false;
     app.sensorFeed.det = null;
     renderBeam(app);
@@ -307,15 +326,19 @@ app.enterBeam = (res) => {
   app.playing = false;
   app.follow = false;
   $("#btn-focus").classList.remove("on");
-  beamView.load(res, app.exag);
+  beamView.load(res, app.beamExag);
+  beamView.setKindMask(+$("#bv-kinds").value);
   beamView.setResolution(root.clientWidth, root.clientHeight);
-  beamView.followStation = +$("#bv-view").value;
+  $("#bv-layer").innerHTML = `<option value="-1">All layers</option>` + res.meta.layers.map((L, k) =>
+    `<option value="${k}">${L.band_lo_km.toFixed(0)} to ${L.band_hi_km.toFixed(0)} km</option>`).join("");
+  $("#bv-view").value = "whole";
+  beamView.followStation = -1;
   beamView.setActive(true);
   beamView.playing = true;
   $("#bv-play").textContent = "Pause";
   if (cloud) cloud.points.visible = false;
   setVis([shells, selGroup, uncGroup, conjGroup], false);
-  flyCamera(new THREE.Vector3(14, 12, 22), new THREE.Vector3());
+  flyCamera(beamHome(), new THREE.Vector3());
 };
 
 function exitBeam() {
@@ -729,12 +752,16 @@ function frame(now) {
     const bs = beamView.update(dt, camera, root.clientHeight || 800);
     if (bs) {
       app.simT = bs.t;
-      const R = beamView.data.summary.rotations;
-      $("#beam-status").innerHTML = `<b>${(bs.removedShare * 100).toFixed(1)}% cleared</b>` +
+      const R = beamView.meta.summary.rotations;
+      const lay = beamView.layer >= 0 ? beamView.meta.layers[beamView.layer] : null;
+      $("#beam-status").innerHTML = `<b>${(bs.removedShare * 100).toFixed(1)}% of debris cleared</b>` +
+        `${lay ? `Layer ${lay.band_lo_km.toFixed(0)} to ${lay.band_hi_km.toFixed(0)} km<br>` : ""}` +
         `Orbit ${bs.rotation.toFixed(1)} of ${R} (day ${(bs.t / 86400).toFixed(1)})<br>` +
-        `${Math.round(bs.remainingShell).toLocaleString()} fragments left<br>${bs.beams} beams firing, ${bs.scans} LiDAR scans`;
+        `${Math.round(bs.remaining).toLocaleString()} of ${bs.debris.toLocaleString()} debris left<br>` +
+        `${Math.round(bs.deadDown).toLocaleString()} of ${bs.deadTotal.toLocaleString()} dead satellites brought down<br>` +
+        `${Math.round(bs.unknown).toLocaleString()} untracked not yet found<br>${bs.beams.toLocaleString()} beams firing, ${bs.scans} LiDAR scans`;
       if (document.activeElement !== $("#bv-scrub")) $("#bv-scrub").value = bs.progress;
-      $("#beam-counts").textContent = `Shown: ${bs.shownRemaining} in shell, ${bs.shownFalling} falling, ${bs.shownUnknown} unknown`;
+      $("#beam-counts").textContent = `Showing all ${beamView.meta.summary.objects_total.toLocaleString()} objects, every one simulated`;
       if (!beamView.playing) $("#bv-play").textContent = "Play";
       if (beamView.followStation >= 0 && !flight) {
         const p = beamView.stPos[beamView.followStation];

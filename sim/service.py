@@ -11,6 +11,7 @@ import math
 import threading
 import time
 from collections import OrderedDict
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 import numpy as np
@@ -86,6 +87,9 @@ class SimService:
         self.lock = threading.Lock()
         self.cache = LRU(48)
         self._warm_logits = None
+        self.beam_jobs = {}
+        self.beam_lock = threading.Lock()
+        self.beam_pool = ThreadPoolExecutor(max_workers=1)      # one beam run at a time (it uses every core)
         self.summary = summarize(self.cat)
         if verbose:
             print(f"[service] ready in {time.time() - t:.1f}s")
@@ -195,20 +199,66 @@ class SimService:
     def launch_options(self):
         return dict(sites=SITES, targets=TARGETS)
 
-    def beam(self, opts: dict | None = None):
-        """Plasma-beam network clearing one LEO shell (see sim/beam.py)."""
-        kw = {k: v for k, v in (opts or {}).items() if k in beam_net.DEFAULTS and v is not None}
-        kw["sample"] = int(min(max(int(kw.get("sample", beam_net.DEFAULTS["sample"])), 500), 8000))
-        kw["rotations"] = int(min(max(int(kw.get("rotations", beam_net.DEFAULTS["rotations"])), 5), 200))
-        key = ("beam", json.dumps(kw, sort_keys=True))
+    # ---- plasma-beam network: long runs (minutes) go to a background job, results are cached on disk
+    def _beam_dir(self, o: dict, key: str) -> Path:
+        if o == beam_net.normalise({}):
+            return VIZ_DATA / "beam_default"
+        return VIZ_DATA / "beam_runs" / key
 
-        def run():
-            with self.lock:
-                return _round(_clean(beam_net.simulate(self.cat, kw)))
-        return self.cache.get_or(key, run)
+    def _beam_reply(self, key, job=None, out_dir=None):
+        out_dir = out_dir or (job or {}).get("dir")
+        base = out_dir.relative_to(VIZ_DATA.parent).as_posix() + "/" if out_dir else None
+        if job is None:
+            return dict(status="done", key=key, base=base)
+        return dict(status=job["status"], key=key, base=base, progress=job["progress"], error=job["error"],
+                    elapsed_s=round(time.time() - job["started"], 1), layers=job["layers"])
+
+    def beam(self, opts: dict | None = None):
+        """Start (or look up) a plasma-beam network run over every LEO debris object and dead satellite.
+        Returns {status: done|queued|running|error, key, base, progress}; the playback files live in base."""
+        o = beam_net.normalise(opts)
+        key = beam_net.run_key(o)
+        out_dir = self._beam_dir(o, key)
+        if beam_net.read_meta(out_dir) is not None:
+            return self._beam_reply(key, out_dir=out_dir)
+        with self.beam_lock:
+            job = self.beam_jobs.get(key)
+            if job is None or job["status"] == "error":
+                job = dict(status="queued", progress=[0.0] * o["layers"], error=None, started=time.time(),
+                           layers=o["layers"], dir=out_dir)
+                self.beam_jobs[key] = job
+                self.beam_pool.submit(self._beam_job, key, o, out_dir)
+        return self._beam_reply(key, job)
+
+    def _beam_job(self, key, o, out_dir):
+        job = self.beam_jobs[key]
+        job["status"] = "running"
+        job["started"] = time.time()
+
+        def prog(p):
+            job["progress"] = [round(float(x), 4) for x in p]
+        try:
+            beam_net.simulate(self.cat, o, out_dir=out_dir, progress=prog)
+            job["progress"] = [1.0] * o["layers"]
+            job["status"] = "done"
+            print(f"[service] beam run {key} done in {time.time() - job['started']:.0f} s")
+        except Exception as e:  # pragma: no cover
+            import traceback
+            traceback.print_exc()
+            job["status"], job["error"] = "error", str(e)
+
+    def beam_status(self, key: str):
+        job = self.beam_jobs.get(key)
+        if job is not None:
+            return self._beam_reply(key, job)
+        out_dir = VIZ_DATA / "beam_runs" / key
+        if beam_net.read_meta(out_dir) is not None:
+            return self._beam_reply(key, out_dir=out_dir)
+        return dict(status="unknown", key=key)
 
     def beam_defaults(self):
-        return dict(defaults=beam_net.DEFAULTS, materials=[m[0] for m in beam_net.MATERIALS])
+        return dict(defaults=beam_net.DEFAULTS, limits=beam_net.LIMITS, materials=[m[0] for m in beam_net.MATERIALS],
+                    kinds=beam_net.KINDS, ref_alt_km=beam_net.REF_ALT_KM)
 
     def lever_sensitivity(self, p: SimParams):
         """One lever at a time on top of business-as-usual: satellites saved over the projection."""

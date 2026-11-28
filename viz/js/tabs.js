@@ -449,111 +449,183 @@ function renderLaunchResult(app, r) {
 }
 
 // ------------------------------------------------------------------ plasma-beam network tab
+const LAYER_COLS = ["#38bdf8", "#2dd4bf", "#a3e635", "#facc15", "#fb923c", "#f472b6", "#c084fc",
+  "#60a5fa", "#34d399", "#fbbf24", "#f87171", "#a78bfa"];
+// [key, label, min, max, step, unit] or [key, label, "select", [[value, text], ...]]
+const BEAM_TARGETS = [
+  ["include_dead", "Dead satellites as targets", "select", [[1, "Yes, CSV masses"], [0, "No"]]],
+  ["untracked_multiple", "Untracked debris, multiple of tracked", 0, 5, 0.1, "x"],
+  ["untracked_mass_median_kg", "Untracked mass, median", 0.05, 20, 0.05, " kg"],
+  ["untracked_mass_sigma", "Untracked mass, random spread", 0.2, 2.5, 0.1, ""],
+  ["untracked_seed", "Untracked mass, random seed", 1, 99, 1, ""],
+];
 const BEAM_CONTROLS = [
-  ["planes", "Orbital planes", 2, 12, 1, ""],
-  ["per_plane", "Stations per plane", 3, 16, 1, ""],
+  ["stations_total", "Stations in total", 60, 1500, 10, ""],
+  ["layers", "Altitude layers", 1, 12, 1, ""],
+  ["allocation", "Stations per layer", "select", [["debris", "More where there is more debris"], ["even", "Same in every layer"]]],
   ["inclination_deg", "Station inclination", 40, 100, 1, "°"],
-  ["shell_center_km", "Target shell centre", 500, 1200, 25, " km"],
-  ["shell_width_km", "Shell thickness", 50, 200, 10, " km"],
   ["beam_power_kw", "Beam power", 50, 1000, 10, " kW"],
   ["coupling_uN_per_W", "Plasma push per watt", 10, 150, 5, " µN/W"],
   ["beam_range_km", "Beam range", 50, 400, 10, " km"],
   ["lidar_range_km", "LiDAR range", 100, 500, 10, " km"],
   ["classify_accuracy", "Material classifier accuracy", 0.5, 0.99, 0.01, ""],
-  ["rotations", "Orbits to simulate", 20, 200, 10, ""],
-  ["sample", "Fragments simulated", 1000, 8000, 500, ""],
+  ["rotations", "Orbits to simulate", 10, 200, 10, ""],
 ];
+
+function beamControlsHtml(list, o) {
+  const fmtV = (key, v, unit) => (key === "classify_accuracy" ? Math.round(v * 100) + "%" : (+v).toLocaleString() + unit);
+  return list.map((c) => {
+    const [k, label] = c;
+    if (c[2] === "select") {
+      return `<span>${label}</span><select data-k="${k}" class="bm-in">${c[3].map(([v, t]) =>
+        `<option value="${v}" ${String(o[k]) === String(v) ? "selected" : ""}>${t}</option>`).join("")}</select><span></span>`;
+    }
+    const [, , mn, mx, st, unit] = c;
+    return `<span>${label}</span><input class="bm-in" type="range" data-k="${k}" min="${mn}" max="${mx}" step="${st}" value="${o[k]}"><span class="mono" id="bm-v-${k}">${fmtV(k, o[k], unit)}</span>`;
+  }).join("");
+}
+
+function beamProgressHtml(B) {
+  const P = B.progress;
+  if (!P || !P.p.length) {
+    return `<div class="empty"><div class="spinner" style="margin:0 auto 10px"></div>Starting the beam simulation.</div>`;
+  }
+  const done = P.p.reduce((a, b) => a + b, 0) / P.p.length;
+  const label = P.status === "queued" ? "Waiting for the previous run to finish" : P.status === "loading" ? "Loading the playback files" :
+    `Simulating every pass, LiDAR scan and beam shot: ${(done * 100).toFixed(0)}% after ${Math.round(P.secs)} s`;
+  return `<div class="card"><div class="hint" style="margin-bottom:8px">${label}. Each layer runs in parallel on its own CPU core.</div>
+    ${P.p.map((f, k) => `<div class="prog-row"><span class="mono">Layer ${k + 1}</span><div class="bar-surv"><div style="width:${(f * 100).toFixed(1)}%;background:${LAYER_COLS[k % LAYER_COLS.length]}"></div></div><span class="mono">${(f * 100).toFixed(0)}%</span></div>`).join("")}</div>`;
+}
 
 export function renderBeam(app) {
   const el = $("#tab-beam");
   const B = app.beamState;
   const o = B.opts;
-  const fmtV = (key, v, unit) => (key === "classify_accuracy" ? Math.round(v * 100) + "%" : (+v).toLocaleString() + unit);
+  const F = (o.beam_power_kw * o.coupling_uN_per_W / 1000).toFixed(1);
   el.innerHTML = `
-    <p class="hint">A network of plasma-beam stations is planted in one LEO shell. Each station finds fragments (catalogue, or
-      LiDAR and camera scans for untracked ones), estimates their mass, and fires short beam pulses that blow a small plasma plume
-      off the fragment. The recoil slows the fragment; once its lowest point (perigee) is below ${o.target_perigee_km ?? 200} km,
-      air drag pulls it down and it burns up. The PyTorch engine simulates every pass, scan and shot.</p>
+    <p class="hint">Plasma-beam stations are planted in altitude layers across the whole of LEO. Every LEO debris object and dead
+      satellite in satellites.csv is a target, with its CSV mass and altitude, plus extra untracked debris. Each station finds targets
+      (catalogue, or LiDAR and camera scans for untracked ones), estimates their mass, and fires short beam pulses that blow a small
+      plasma plume off the target. The recoil slows it; once its lowest point (perigee) is below ${o.target_perigee_km ?? 200} km,
+      air drag pulls it down and it burns up. The PyTorch engine simulates every object, pass, scan and shot: nothing is sampled.</p>
     <div class="card hero"><div id="bm-closeup-slot"></div></div>
+    <h3>Targets</h3>
+    <div class="formgrid">${beamControlsHtml(BEAM_TARGETS, o)}</div>
+    <div class="hint">Untracked debris = ${(+o.untracked_multiple).toFixed(1)} x the tracked debris. The CSV's own untracked debris count first;
+      the rest are added as copies of real tracked debris orbits (same CSV altitude, slightly spread) with a random mass
+      (log-normal: median ${o.untracked_mass_median_kg} kg, spread ${o.untracked_mass_sigma}, seed ${o.untracked_seed}).</div>
     <h3>Network and beam</h3>
-    <div class="formgrid">${BEAM_CONTROLS.map(([k, label, mn, mx, st, unit]) =>
-      `<span>${label}</span><input type="range" data-k="${k}" min="${mn}" max="${mx}" step="${st}" value="${o[k]}"><span class="mono" id="bm-v-${k}">${fmtV(k, o[k], unit)}</span>`).join("")}</div>
-    <div class="hint">Stations: ${o.planes * o.per_plane}. Push on a fragment: ${(o.beam_power_kw * o.coupling_uN_per_W / 1000).toFixed(1)} N.</div>
-    <div class="run-row"><button class="primary" id="bm-run">Run beam simulation</button><button id="bm-watch" ${B.result ? "" : "disabled"}>Watch in 3D</button></div>
-    <div id="bm-out">${B.loading ? '<div class="empty"><div class="spinner" style="margin:0 auto 10px"></div>Simulating every pass, LiDAR scan and beam shot. This takes about a minute.</div>' : B.error ? `<div class="empty">${B.error}</div>` : ""}</div>`;
+    <div class="formgrid">${beamControlsHtml(BEAM_CONTROLS, o)}</div>
+    <div class="hint">About ${o.stations_total} stations in ${o.layers} layers. Push on a target: ${F} N. A new setting runs the full
+      simulation on the server: allow a few minutes (more targets or orbits take longer).</div>
+    <div class="run-row"><button class="primary" id="bm-run" ${B.loading ? "disabled" : ""}>Run beam simulation</button><button id="bm-watch" ${B.result ? "" : "disabled"}>Watch in 3D</button></div>
+    <div id="bm-out">${B.loading ? beamProgressHtml(B) : B.error ? `<div class="empty">${B.error}</div>` : ""}</div>`;
   const slot = $("#bm-closeup-slot");
   if (slot && app.beamCloseUp) slot.appendChild(app.beamCloseUp.el);
-  $$("#tab-beam .formgrid input").forEach((inp) => {
-    const spec = BEAM_CONTROLS.find((c) => c[0] === inp.dataset.k);
-    inp.oninput = () => { o[inp.dataset.k] = +inp.value; $("#bm-v-" + inp.dataset.k).textContent = fmtV(spec[0], +inp.value, spec[5]); };
+  $$("#tab-beam .bm-in").forEach((inp) => {
+    const spec = [...BEAM_TARGETS, ...BEAM_CONTROLS].find((c) => c[0] === inp.dataset.k);
+    const upd = () => {
+      const k = inp.dataset.k;
+      o[k] = spec[2] === "select" ? (isNaN(+inp.value) ? inp.value : +inp.value) : +inp.value;
+      const v = $("#bm-v-" + k);
+      if (v) v.textContent = k === "classify_accuracy" ? Math.round(o[k] * 100) + "%" : (+o[k]).toLocaleString() + spec[5];
+    };
+    inp.oninput = upd;
+    inp.onchange = () => { upd(); if (!B.loading) renderBeam(app); };
   });
   $("#bm-run").onclick = () => app.runBeam();
   $("#bm-watch").onclick = () => B.result && app.enterBeam(B.result);
+  app.updateBeamProgress = () => { const out = $("#bm-out"); if (out && B.loading) out.innerHTML = beamProgressHtml(B); };
   if (B.result && !B.loading) renderBeamResult(app, B.result);
 }
 
 function renderBeamResult(app, r) {
-  const s = r.summary;
-  const rot = (x) => (x === null || x === undefined ? "not reached" : `orbit ${x} (${(x * s.period_min / 60 / 24).toFixed(1)} days)`);
+  const M = r.meta, s = M.summary;
+  const orbitTxt = (x) => (x === null || x === undefined ? "not reached" : `orbit ${x} (${(x * s.period_min / 60 / 24).toFixed(1)} days)`);
+  const P = s.population;
+  const kindRows = s.kinds.map((k) => `<tr><td>${k.kind}</td><td>${k.tracked ? "tracked" : "untracked"}</td><td class="r">${fmtInt(k.total)}</td>
+    <td class="r">${fmtNum(k.median_mass_kg)} kg</td><td class="r">${fmtInt(k.found)}</td><td class="r">${pct(k.removed / k.total, 1)}</td></tr>`).join("");
+  const layerRows = M.layers.map((L, k) => `<tr><td><span class="sw" style="background:${LAYER_COLS[k % LAYER_COLS.length]}"></span>
+    ${L.band_lo_km.toFixed(0)} to ${L.band_hi_km.toFixed(0)} km</td><td class="r">${L.stations} (${L.planes} x ${L.per_plane})</td>
+    <td class="r">${fmtInt(L.debris)}</td><td class="r">${fmtInt(L.dead)}</td><td class="r">${pct(L.debris_share, 1)}</td>
+    <td class="r">${L.rotations_to_90 ?? "n/a"}</td></tr>`).join("");
   $("#bm-out").innerHTML = `
     <div class="kpis" style="margin-top:6px">
-      <div class="kpi wide"><div class="k">Shell ${s.shell_lo_km.toFixed(0)} to ${s.shell_hi_km.toFixed(0)} km cleared after ${s.rotations} orbits (${s.days.toFixed(1)} days)</div>
-        <div class="surv good">${(s.removed_share * 100).toFixed(1)}%</div>
-        <div class="bar-surv"><div style="width:${(s.removed_share * 100).toFixed(1)}%"></div></div>
-        <div class="d muted">${fmtInt(s.removed)} of ${fmtInt(s.fragments_in_shell)} fragments sent to re-entry. Median ${fmtNum(s.reentry_days_median)} days from the last shot to burn-up.</div></div>
-      <div class="kpi"><div class="k">Half cleared</div><div class="v">${s.rotations_to_50 ?? "n/a"}</div><div class="d muted">${rot(s.rotations_to_50)}</div></div>
-      <div class="kpi"><div class="k">90% cleared</div><div class="v">${s.rotations_to_90 ?? "n/a"}</div><div class="d muted">${rot(s.rotations_to_90)}</div></div>
+      <div class="kpi wide"><div class="k">Debris in LEO cleared after ${s.rotations} orbits (${s.days.toFixed(1)} days)</div>
+        <div class="surv good">${(s.debris_share * 100).toFixed(1)}%</div>
+        <div class="bar-surv"><div style="width:${(s.debris_share * 100).toFixed(1)}%"></div></div>
+        <div class="d muted">${fmtInt(s.debris_removed)} of ${fmtInt(s.debris_total)} debris objects sent to re-entry, plus
+          ${fmtInt(s.dead_removed)} of ${fmtInt(s.dead_total)} dead satellites. All ${fmtInt(s.objects_total)} targets simulated, none sampled.
+          Median ${fmtNum(s.reentry_days_median)} days from the last pass to burn-up.</div></div>
+      <div class="kpi"><div class="k">Half of the debris</div><div class="v">${s.rotations_to_50 ?? "n/a"}</div><div class="d muted">${orbitTxt(s.rotations_to_50)}</div></div>
+      <div class="kpi"><div class="k">90% of the debris</div><div class="v">${s.rotations_to_90 ?? "n/a"}</div><div class="d muted">${orbitTxt(s.rotations_to_90)}</div></div>
       <div class="kpi"><div class="k">Untracked found by LiDAR</div><div class="v">${fmtInt(s.untracked_detected)}</div><div class="d muted">of ${fmtInt(s.untracked_total)}; ${fmtInt(s.untracked_removed)} removed</div></div>
       <div class="kpi"><div class="k">Mass estimate error</div><div class="v">${pct(s.mass_error_fused)}</div><div class="d muted">${pct(s.mass_error_single_look)} after one scan, improved by sharing scans</div></div>
-      <div class="kpi"><div class="k">Beam shots</div><div class="v">${fmtInt(s.shots)}</div><div class="d muted">${fmtNum(s.mean_shots_per_fragment)} per fragment, ${fmtInt(s.mean_dv_per_fragment)} m/s total push</div></div>
-      <div class="kpi"><div class="k">Beam energy</div><div class="v">${fmtInt(s.energy_MWh)} MWh</div><div class="d muted">Stations firing ${pct(s.station_duty, 1)} of the time</div></div>
+      <div class="kpi"><div class="k">Beam shots</div><div class="v">${fmtInt(s.shots)}</div><div class="d muted">${fmtInt(s.passes)} passes; ${fmtNum(s.mean_shots_per_fragment)} shots and ${fmtInt(s.mean_dv_per_fragment)} m/s per debris object</div></div>
+      <div class="kpi"><div class="k">Beam energy</div><div class="v">${fmtInt(s.energy_MWh)} MWh</div><div class="d muted">${fmtInt(s.stations)} stations firing ${pct(s.station_duty, 1)} of the time</div></div>
     </div>
-    <h3>Fragments left in the shell</h3>
+    <h3>Targets (satellites.csv, LEO)</h3>
+    <table class="t"><thead><tr><th>Group</th><th>Tracking</th><th class="r">Objects</th><th class="r">Median mass</th><th class="r">Known</th><th class="r">Removed</th></tr></thead>
+      <tbody>${kindRows}</tbody></table>
+    <p class="hint">${fmtInt(P.tracked_debris)} tracked and ${fmtInt(P.untracked_debris_csv)} untracked debris objects and ${fmtInt(P.dead_tracked + P.dead_untracked)}
+      dead satellites come straight from the CSV (mass_kg, altitude_km, inclination, node, eccentricity). ${fmtInt(P.untracked_debris_added)} untracked
+      pieces were added to reach ${M.options.untracked_multiple} x the tracked debris.</p>
+    <h3>Layers</h3>
+    <table class="t"><thead><tr><th>Altitude band</th><th class="r">Stations</th><th class="r">Debris</th><th class="r">Dead sats</th><th class="r">Debris cleared</th><th class="r">90% at orbit</th></tr></thead>
+      <tbody>${layerRows}</tbody></table>
+    <p class="hint">The bands split the CSV altitude range (${M.layers[0].band_lo_km.toFixed(0)} to ${M.layers[M.layers.length - 1].band_hi_km.toFixed(0)} km) into equal slices;
+      each layer's stations orbit at the middle of its band and handle the objects in it.</p>
+    <h3>Debris left per layer</h3>
     <div class="chart-box" id="bm-remaining"></div>
     <h3>Removed by mass class</h3>
     <div class="chart-box" id="bm-mass"></div>
-    <p class="hint">Heavy pieces need many more shots: the push per shot falls with mass. What is left after the run (mostly over 20 kg)
-      goes to the removal tugs from the Removal tab.</p>
+    <p class="hint">The push per shot falls with mass. Dead satellites (about a tonne each) move only a few m/s per pass, so most of them
+      need weeks of passes or a removal tug from the Removal tab.</p>
     <h3>LiDAR and camera mass estimates</h3>
     <div class="card" style="padding:0;overflow:hidden"><canvas id="bm-feed" style="width:100%;height:170px;display:block"></canvas></div>
     <div class="chart-box" id="bm-est"></div>
-    <p class="hint">Each dot is an untracked fragment at its first scan: estimated against true mass. The LiDAR point cloud gives size
-      and shape, the camera classifies the material (aluminium, composite, insulation foil, titanium or steel) to pick a density.
-      Every later scan by another station is fused, which cuts the error from ${pct(s.mass_error_single_look)} to ${pct(s.mass_error_fused)}.</p>
+    <p class="hint">Each dot is an untracked object at its first scan: estimated against true mass (a sample of 1,500). The LiDAR point cloud
+      gives size and shape, the camera classifies the material (aluminium, composite, insulation foil, titanium or steel, or an intact
+      spacecraft) to pick a density. Every later scan by another station is fused, which cuts the error from
+      ${pct(s.mass_error_single_look)} to ${pct(s.mass_error_fused)}.</p>
     <h3>Assumptions</h3>
     <ul class="tight">
-      <li>Stations are already in orbit (no launch modelled), evenly spread in ${r.options.planes} planes.</li>
-      <li>Push = beam power x momentum coupling (${r.options.coupling_uN_per_W} µN/W, lab-measured range 20 to 100 µN/W for laser ablation).</li>
-      <li>A station fires only when the push points backwards along the fragment's motion, one target at a time, and stops when its mass estimate says the job is done.</li>
-      <li>Simulated ${fmtInt(s.simulated)} fragments, each standing for ${fmtNum(s.weight)} real ones; station time is shared accordingly.</li>
-      <li>Large dead satellites are not beam targets: they stay on the removal-tug list.</li>
+      <li>Stations are already in orbit (no launch modelled): ${fmtInt(s.stations)} in ${s.layers} layers, Walker patterns at ${M.options.inclination_deg}°.</li>
+      <li>Push = beam power x momentum coupling (${M.options.coupling_uN_per_W} µN/W, lab-measured range 20 to 100 µN/W for laser ablation).</li>
+      <li>A station fires only when the push points backwards along the target's motion, serves up to ${M.options.fire_rounds} targets per minute
+        one after another, and stops when its mass estimate says the job is done. Light debris goes first.</li>
+      <li>Each object is handled by the stations of its own altitude band. Orbits are Kepler plus J2; the CSV altitude is the mean altitude.</li>
+      <li>Dead satellites that are brought down partly survive re-entry: the last push should aim them at the ocean.</li>
     </ul>`;
-  const tl = r.timeline;
-  lineChart($("#bm-remaining"), tl.map((x) => x.rotation), [
-    { label: "still in the shell", data: tl.map((x) => x.remaining), color: "#a78bfa" },
-    { label: "falling or burnt up", data: tl.map((x) => x.doomed), color: "#fb923c" },
-    { label: "untracked, not yet found", data: tl.map((x) => x.unknown), color: "#e879f9", dash: [4, 4] },
-  ], { xtitle: "orbits of the stations" });
+  const tl = M.timeline;
+  const series = M.layers.map((L, k) => ({ label: `${L.band_lo_km.toFixed(0)} to ${L.band_hi_km.toFixed(0)} km`,
+    data: L.remaining_debris_by_rotation, color: LAYER_COLS[k % LAYER_COLS.length] }));
+  series.push({ label: "untracked, not yet found", data: tl.map((x) => x.unknown), color: "#e879f9", dash: [4, 4] });
+  lineChart($("#bm-remaining"), tl.map((x) => x.rotation), series, { xtitle: "orbits of the stations", ytitle: "debris left" });
   const bm = s.by_mass;
   barChart($("#bm-mass"), bm.map((x) => x.cls), [
-    { label: "in shell", data: bm.map((x) => x.total), color: "#475569" },
+    { label: "targets", data: bm.map((x) => x.total), color: "#475569" },
     { label: "removed", data: bm.map((x) => x.removed), color: "#2dd4bf" },
-  ]);
-  const D = r.detections;
-  const pts = D.m_true.map((m, k) => ({ x: m, y: D.m_est[k] }));
-  const lo = Math.min(...D.m_true, ...D.m_est, 0.05), hi = Math.max(...D.m_true, ...D.m_est, 10);
+  ], { ylog: true });
+  const D = r.detections, n = D.length / 10;
+  const step = Math.max(1, Math.floor(n / 1500));
+  const pts = [];
+  let lo = 0.05, hi = 10;
+  for (let k = 0; k < n; k += step) {
+    const mt = D[k * 10 + 6], me = D[k * 10 + 7];
+    pts.push({ x: mt, y: me });
+    lo = Math.min(lo, mt, me); hi = Math.max(hi, mt, me);
+  }
   xyChart($("#bm-est"), [
-    { label: "fragments", data: pts, color: "#e879f9", points: 2, width: 0 },
+    { label: "untracked objects", data: pts, color: "#e879f9", points: 2, width: 0 },
     { label: "perfect estimate", data: [{ x: lo, y: lo }, { x: hi, y: hi }], color: "#94a3b8", dash: [4, 4], width: 1 },
   ], { xlog: true, ylog: true, xtitle: "true mass kg", ytitle: "estimated mass kg" });
   if (app.sensorFeed) {
     app.sensorFeed.canvas = $("#bm-feed");
     app.sensorFeed.ctx = app.sensorFeed.canvas.getContext("2d");
-    app.sensorFeed.materials = r.materials;
-    if (!app.sensorFeed.det && r.detections.t.length) {
-      const k = 0;
-      app.sensorFeed.show({ obj: D.obj[k], range: D.range[k], dTrue: D.d_true[k], dEst: D.d_est[k], mTrue: D.m_true[k], mEst: D.m_est[k],
-        matTrue: D.mat_true[k], matEst: D.mat_est[k] });
+    app.sensorFeed.materials = M.materials;
+    if (!app.sensorFeed.det && n) {
+      app.sensorFeed.show({ obj: D[2] | 0, range: D[3], dTrue: D[4], dEst: D[5], mTrue: D[6], mEst: D[7], matTrue: D[8] | 0, matEst: D[9] | 0 });
     }
   }
 }

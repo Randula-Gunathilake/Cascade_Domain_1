@@ -65,15 +65,34 @@ export const api = {
     if (this.live) return (await fetch("/api/beam-defaults")).json();
     return null;
   },
-  /** Precomputed default run (instant), written by run_simulation.py. */
-  async beamPrecomputed() {
-    const r = await fetch("data/beam_default.json", { cache: "no-store" });
-    if (!r.ok) throw new Error("No precomputed beam run. Run: python run_simulation.py");
-    return r.json();
+  /** Load a finished beam run: meta.json plus the binary playback arrays from its folder. */
+  async beamLoad(base) {
+    const r = await fetch(base + "meta.json", { cache: "no-store" });
+    if (!r.ok) throw new Error("No beam run in " + base + ". Run: python run_simulation.py");
+    const meta = await r.json();
+    const bin = async (f, T) => {
+      const res = await fetch(base + meta.files[f].name, { cache: "no-store" });
+      if (!res.ok) throw new Error("missing " + meta.files[f].name);
+      return new T(await res.arrayBuffer());
+    };
+    const [objects, segments, shots, detections] = await Promise.all([
+      bin("objects", Float32Array), bin("segments", Float32Array), bin("shots", Int32Array), bin("detections", Float32Array)]);
+    return { meta, objects, segments, shots, detections, base };
   },
-  async beam(opts) {
-    if (this.live) return this._post("/api/beam", { beam: opts });
-    return this.beamPrecomputed();
+  /** Precomputed default run (instant), written by run_simulation.py. */
+  async beamPrecomputed() { return this.beamLoad("data/beam_default/"); },
+  /** Run (or fetch the cached result of) a beam simulation; onProgress(fractions per layer, status, seconds). */
+  async beam(opts, onProgress) {
+    if (!this.live) return this.beamPrecomputed();
+    let st = await this._post("/api/beam", { beam: opts });
+    while (st.status === "queued" || st.status === "running") {
+      onProgress?.(st.progress || [], st.status, st.elapsed_s || 0);
+      await new Promise((res) => setTimeout(res, 1500));
+      st = await (await fetch("/api/beam-status?key=" + encodeURIComponent(st.key), { cache: "no-store" })).json();
+    }
+    if (st.status !== "done") throw new Error(st.error || "beam run failed");
+    onProgress?.(st.progress || [], "loading", st.elapsed_s || 0);
+    return this.beamLoad(st.base);
   },
   async objectsBin() {
     const [meta, buf] = await Promise.all([

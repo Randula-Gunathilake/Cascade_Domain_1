@@ -16,7 +16,9 @@ API
   GET  /api/launch-options               launch sites and target orbits
   POST /api/launch        {launch:{target, site, ...}, params}  launch window + trajectory + survival
   GET  /api/beam-defaults                default settings of the plasma-beam network
-  POST /api/beam          {beam:{planes, per_plane, beam_power_kw, ...}}  beam network clearing a shell
+  POST /api/beam          {beam:{stations_total, layers, untracked_multiple, ...}}  start a beam network run
+                          over every LEO debris object and dead satellite; returns {status, key, base, progress}
+  GET  /api/beam-status?key=...          progress of a running beam job; when done, base = folder of its files
 """
 from __future__ import annotations
 
@@ -29,7 +31,7 @@ import traceback
 import webbrowser
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from urllib.parse import urlparse
+from urllib.parse import parse_qs, urlparse
 
 ROOT = Path(__file__).resolve().parent
 VIZ = ROOT / "viz"
@@ -80,6 +82,9 @@ class Handler(BaseHTTPRequestHandler):
                 return self._json(SERVICE.launch_options())
             if path == "/api/beam-defaults":
                 return self._json(SERVICE.beam_defaults())
+            if path == "/api/beam-status":
+                key = (parse_qs(urlparse(self.path).query).get("key") or [""])[0]
+                return self._json(SERVICE.beam_status(key))
             if path == "/api/health":
                 return self._json(dict(ok=True))
             return self._static(path)
